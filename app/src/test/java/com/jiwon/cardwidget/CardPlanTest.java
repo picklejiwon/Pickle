@@ -298,4 +298,81 @@ public class CardPlanTest {
         assertEquals("전환: 쿠팡와우카드", CardPlan.orderTitleCompact("   "));
         assertEquals("전체 순서 · 전환: 쿠팡와우카드", CardPlan.orderTitle("쿠팡와우카드"));
     }
+
+    // ---------------------------------------------------------------- 동적 카드 수 · 위젯 표시 구간 (v1.4)
+
+    @Test
+    public void fiveCards_recommendsAcrossDynamicLength() {
+        long[] spent = {300000L, 400000L, 500000L, 100000L, 0L};
+        long[] target = {300000L, 400000L, 500000L, 200000L, 150000L};
+        String[] names = {"우리카드", "롯데카드", "하나카드", "신한카드", "현대카드"};
+
+        assertEquals(3, CardPlan.firstUnmetIndex(spent, target));
+        assertEquals("신한카드", CardPlan.heroName(spent, target, names, TRANSITION));
+        assertEquals("4순위 진행중", CardPlan.badgeText(spent, target));
+        assertEquals("10.0만 원 더 쓰면 달성", CardPlan.heroSubText(spent, target));
+        assertEquals(50, CardPlan.heroPercent(spent, target));
+        assertEquals("우리카드 → 롯데카드 → 하나카드 → 신한카드 → 현대카드 → 쿠팡와우카드",
+                CardPlan.orderRule(names, TRANSITION));
+
+        CardPlan.Status[] statuses = CardPlan.statuses(spent, target);
+        assertEquals(5, statuses.length);
+        assertEquals(CardPlan.Status.DONE, statuses[2]);
+        assertEquals(CardPlan.Status.RECOMMEND, statuses[3]);
+        assertEquals(CardPlan.Status.WAIT, statuses[4]);
+        assertEquals("5. 현대카드", CardPlan.rowName(4, names[4]));
+    }
+
+    @Test
+    public void oneCard_worksLikeAnyOtherCount() {
+        long[] spent = {120000L};
+        long[] target = {200000L};
+        String[] names = {"신한카드"};
+
+        assertEquals(0, CardPlan.firstUnmetIndex(spent, target));
+        assertFalse(CardPlan.isAllDone(spent, target));
+        assertEquals("신한카드", CardPlan.heroName(spent, target, names, TRANSITION));
+        assertEquals("1순위 진행중", CardPlan.badgeText(spent, target));
+        assertEquals("8.0만 원 더 쓰면 달성", CardPlan.heroSubText(spent, target));
+        assertEquals("신한카드 → 쿠팡와우카드", CardPlan.orderRule(names, TRANSITION));
+        assertEquals(CardPlan.Status.RECOMMEND, CardPlan.statuses(spent, target)[0]);
+
+        assertTrue(CardPlan.isAllDone(new long[]{200000L}, target));
+        assertEquals(100, CardPlan.heroPercent(new long[]{200000L}, target));
+    }
+
+    @Test
+    public void windowStart_keepsRecommendedCardInView() {
+        // 카드 6장 · 3줄 표시
+        assertEquals(0, CardPlan.windowStart(6, 3, 0));   // 추천이 맨 위 → 처음부터
+        assertEquals(0, CardPlan.windowStart(6, 3, 2));   // 추천이 표시 범위 안 → 처음부터
+        assertEquals(3, CardPlan.windowStart(6, 3, 4));   // 추천이 5번째 → 마지막 3장(3,4,5)
+        assertEquals(3, CardPlan.windowStart(6, 3, 5));
+        assertEquals(0, CardPlan.windowStart(6, 3, -1));  // 전부 달성 → 처음부터
+
+        // 다 보여 줄 수 있으면 항상 0
+        assertEquals(0, CardPlan.windowStart(3, 3, 2));
+        assertEquals(0, CardPlan.windowStart(2, 6, 1));
+        assertEquals(0, CardPlan.windowStart(6, 6, 5));
+        assertEquals(0, CardPlan.windowStart(0, 3, 0));
+        assertEquals(0, CardPlan.windowStart(6, 0, 3));
+        assertEquals(2, CardPlan.windowStart(5, 3, 4));
+    }
+
+    @Test
+    public void orderTitleWindow_showsTruncationOnlyWhenCut() {
+        assertEquals("전체 순서 · 전환: 쿠팡와우카드",
+                CardPlan.orderTitleWindow("쿠팡와우카드", 3, 3));
+        assertEquals("전체 순서(6장 중 3장) · 전환: 쿠팡와우카드",
+                CardPlan.orderTitleWindow("쿠팡와우카드", 6, 3));
+        assertEquals("전체 순서(4장 중 3장) · 전환: KB 쿠팡와우카드",
+                CardPlan.orderTitleWindow("KB 쿠팡와우카드", 4, 3));
+
+        assertEquals("전환: 쿠팡와우카드",
+                CardPlan.orderTitleCompactWindow("쿠팡와우카드", 3, 3));
+        assertEquals("전환: 쿠팡와우카드 · 외 3장",
+                CardPlan.orderTitleCompactWindow("쿠팡와우카드", 6, 3));
+        assertEquals("전환: 쿠팡와우카드 · 외 2장",
+                CardPlan.orderTitleCompactWindow("쿠팡와우카드", 4, 2));
+    }
 }

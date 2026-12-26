@@ -1,6 +1,6 @@
 # 카드 실적 현황판 — 갤럭시 홈화면 위젯
 
-카드 3장의 **이번 달 실적 달성률**을 홈화면 위젯(4×2, 리사이즈 가능)으로 보여 주고, **지금 쿠팡에서 결제해야 할 카드**(우리 → 롯데 → 하나 → 3장 전부 달성 시 전환 카드)를 큰 히어로로 강조해 주는 아주 작은 안드로이드 앱입니다. 앱에서 사용액을 바로 고치면 위젯에 즉시 반영됩니다.
+카드 1~6장(기본 3장: 우리 → 롯데 → 하나)의 **이번 달 실적 달성률**을 홈화면 위젯(4×2, 리사이즈 가능)으로 보여 주고, **지금 쿠팡에서 결제해야 할 카드**(순서대로 첫 미달성 카드 → 모든 카드 달성 시 전환 카드)를 큰 히어로로 강조해 주는 아주 작은 안드로이드 앱입니다. 앱에서 사용액과 **카드 구성(추가·삭제·이름·목표·순서)** 을 바로 고치면 위젯에 즉시 반영되고, 서버 연동 중이면 구글 시트에도 함께 저장됩니다.
 
 - 외부 라이브러리 **0개** — Android 표준 API(Java)만 사용해서 빌드 실패 요인이 거의 없습니다.
 - GitHub Actions에서 무료로 `app-debug.apk`를 자동 빌드합니다.
@@ -129,9 +129,13 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
 ├── build.gradle                        # 루트 (AGP 8.5.2)
 ├── settings.gradle
 ├── gradle.properties
-├── updates                           # 자동 업데이트 배포 파일 (v1.3.2)
+├── updates                           # 자동 업데이트 배포 파일 (v1.4.0)
 │   ├── version.json                  # 최신 versionCode·versionName·apkUrl·notes
 │   └── card-widget-latest.apk        # 최신 debug APK (version.json의 apkUrl이 가리키는 파일)
+├── docs                              # v1.4 작업 이력·시트 연동 규격·Apps Script
+│   ├── Code.gs                       # Apps Script 웹앱 v1.4 (설정·위젯·사용내역 탭, add/set/save_config)
+│   ├── v1.4-sheet-sync.md            # API·시트 구조·오류 코드·배포 순서
+│   └── v1.4-design.md                # v1.4 설계·마이그레이션·위젯·검증 이력
 └── app
     ├── build.gradle                    # compileSdk 34 / minSdk 26 / Java 17, 외부 의존성 없음(테스트용 JUnit만)
     ├── proguard-rules.pro
@@ -139,23 +143,31 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
         ├── main
         │   ├── AndroidManifest.xml     # INTERNET 권한, MainActivity, CardWidgetProvider
         │   ├── java/com/jiwon/cardwidget
-        │   │   ├── CardStore.java      # SharedPreferences + 기본 임시 데이터 + CSV 파싱·다운로드 + 전환 카드 이름
-        │   │   ├── CardPlan.java       # (순수 자바) 쿠팡 추천 순서·추천 카드·문구·진행률 로직 — 단위 테스트 대상
+        │   │   ├── CardItem.java       # (순수 자바) 카드 한 장 모델(key·name·match·goal·spent) + JSON 목록 저장 (v1.4)
+        │   │   ├── CardRules.java      # (순수 자바) 카드 추가·검증·키 생성·집계 키워드 자동값 (v1.4)
+        │   │   ├── CardStore.java      # SharedPreferences: cards_v2 동적 목록 + v1.3.2 자동 마이그레이션 + 서버/CSV 반영
+        │   │   ├── CardPlan.java       # (순수 자바) 쿠팡 추천 순서·추천 카드·문구·진행률·위젯 표시 구간 (v1.4)
         │   │   ├── UpdateInfo.java     # (순수 자바) version.json 파싱·versionCode 비교·오류 안내 — 단위 테스트 대상 (v1.3.2)
-        │   │   ├── ServerSync.java     # (순수 자바) Apps Script 요청/응답 JSON 파싱 — 단위 테스트 대상 (v1.3)
-        │   │   ├── CardWidgetProvider.java # AppWidgetProvider: 시안 3 히어로형 위젯 그리기, 탭→MainActivity, 즉시 갱신
-        │   │   └── MainActivity.java   # 카드 3장 편집(+1/3/5/10만·직접 입력·저장), 쿠팡 추천 요약, 전환 카드 이름, CSV URL, 초기화
+        │   │   ├── ServerSync.java     # (순수 자바) Apps Script 요청/응답 JSON 파싱 · save_config (v1.4)
+        │   │   ├── CardWidgetProvider.java # AppWidgetProvider: 히어로형 위젯 + 동적 카드 1~6장 + 컴팩트 자동 전환
+        │   │   └── MainActivity.java   # 카드 편집·카드 관리(추가·삭제·수정·순서)·전환 카드·CSV·서버 연동·업데이트
         │   └── res
         │       ├── drawable/           # 위젯·카드 둥근 배경, 진행률 바, 알약, 런처 아이콘
         │       ├── layout/
-        │       │   ├── widget_card.xml     # 홈화면 위젯(4×2) — RemoteViews 안전 View만
-        │       │   ├── activity_main.xml   # 메인 화면
-        │       │   └── item_card_editor.xml# 카드 1장 편집 블록(3번 재사용)
+        │       │   ├── widget_card.xml           # 홈화면 위젯(4×2) — 행 슬롯 6개
+        │       │   ├── widget_card_compact.xml   # 2×2 컴팩트 — 행 슬롯 6개
+        │       │   ├── activity_main.xml         # 메인 화면 (카드 관리 섹션 포함)
+        │       │   ├── item_card_editor.xml      # 카드 1장 편집 블록(카드 수만큼 재사용)
+        │       │   ├── item_card_manager.xml     # 카드 관리 한 줄(▲▼·수정·삭제) (v1.4)
+        │       │   └── dialog_card_edit.xml      # 카드 추가·수정 대화상자 (v1.4)
         │       ├── mipmap-anydpi-v26/ic_launcher.xml
         │       ├── values/                 # strings.xml, colors.xml, styles.xml
         │       └── xml/card_widget_info.xml# 4×2, 리사이즈, updatePeriodMillis 1800000
         └── test/java/com/jiwon/cardwidget
-            └── CardPlanTest.java       # 전환 로직 단위 테스트(월초 0원·일부 달성·순서대로·전부 달성·서식)
+            ├── CardPlanTest.java       # 추천 순서·문구·동적 카드 수·표시 구간 단위 테스트
+            ├── CardRulesTest.java      # 카드 규칙·검증·키 생성 단위 테스트 (v1.4)
+            ├── CardItemTest.java       # 카드 모델·JSON 저장 단위 테스트 (v1.4)
+            ├── ServerSyncTest.java     # Apps Script 응답·save_config·오류 문구 단위 테스트
             └── UpdateInfoTest.java     # version.json 파싱·버전 비교·오류 JSON 단위 테스트 (v1.3.2)
 ```
 
@@ -300,3 +312,31 @@ GitHub Releases API(`/releases/latest`)는 403 권한 문제로 자동 업로드
 - `versionCode 6` · `versionName "1.3.2"` · 같은 `applicationId "com.jiwon.cardwidget"` · 같은 debug 서명 키 → v1.3.1 위에 덮어 설치하면 저장 데이터·위젯 배치 유지.
 - 권한 변경 없음(`android.permission.INTERNET`만), `AndroidManifest.xml` 무변경.
 - 하단 버전 표시 `v1.3.2 (build 6)`.
+
+## 14. v1.4.0 변경 사항 — 카드 편집(1~6장) + 시트 `설정` 탭 양방향 연동
+
+### 1) 앱 안 카드 관리 (`MainActivity`, `CardItem`, `CardRules`)
+- **카드 관리** 섹션: 카드 **추가**(최대 6장) · **삭제**(최소 1장 유지) · **이름** · **목표금액** · **집계 키워드** · 순서 **▲▼** 변경. 전환 카드 이름은 기존 입력칸에서 바꾸며 서버 모드면 시트에도 저장됩니다.
+- 카드 데이터는 `card_widget_prefs` 의 새 키 **`cards_v2`**(JSON 배열, 순서 유지)에 저장합니다. 예)
+  `[{"key":"woori","name":"우리카드","match":"우리","goal":300000,"spent":180000}, ...]`
+- **v1.3.2 자동 마이그레이션**: `cards_v2` 가 없으면 예전 `spent_0..2`·`target_0..2` 를 읽어 우리·롯데·하나 3장으로 한 번 옮겨 저장합니다. 기본값(180,000 / 400,000 / 220,000 · 목표 300,000 / 400,000 / 500,000)은 v1.3.2와 같고, 레거시 키는 지우지 않습니다.
+- 새 카드 키는 `c` + 36진수 시드(예: `cmf3k2ab`)로 만들고, 집계 키워드는 비우면 이름에서 `카드` 를 뗀 값(`우리카드→우리`)을 자동으로 씁니다.
+- 검증 규칙(`CardRules.validateCards` — 서버 `Code.gs` 와 동일): 카드 1~6장, 이름 1~20자, 목표 1~9,999,999,999원, 집계 키워드 1~20자·이름 안에 포함·`* ? ~ "` 금지·카드끼리 겹침 금지.
+
+### 2) 동적 카드 위젯 (`CardWidgetProvider`, `widget_card*.xml`)
+- 두 레이아웃에 카드 행 슬롯 6개(`w_row1`~`w_row6`)를 두고, 카드 수만큼만 보여 줍니다.
+- **위젯 높이**(`OPTION_APPWIDGET_MIN_HEIGHT`)로 표시 칸 수를 계산합니다 — 4×2(≈170dp) 3줄, 2×2(≈140dp) 3줄, 세로로 늘리면 최대 6줄.
+- 카드가 표시 칸보다 많으면 **추천 카드가 목록에서 밀리지 않도록** 보여 줄 구간을 옮기고(`CardPlan.windowStart`), 소제목에 `전체 순서(6장 중 3장) · 전환: …` / `전환: … · 외 3장` 을 붙입니다. 히어로·알약·진행률은 전체 카드 기준입니다.
+
+### 3) Apps Script v1.4 (`docs/Code.gs`) — `설정` 탭 + `save_config`
+- 시트에 **`설정` 탭**(`key | name | match | goal | order` + `transitionCard`)이 없으면 기본 3장 + `쿠팡와우카드` 로 자동 생성합니다.
+- 새 POST 액션 **`save_config`**: `{"token","action":"save_config","transitionCard","cards":[{"key","name","match","goal"},…]}` → 검증 → `설정` 탭 재작성 → `위젯` 탭(카드 행·`SUMIF` 수식·합계·우선순위) 재작성 → `사용내역` `B2:B1000` 드롭다운(ONE_OF_LIST) 갱신 → 최신 상태 JSON 반환.
+- GET 응답에 `apiVersion:2` · `maxCards:6` · 카드별 `match` 추가(v1.0 필드는 그대로). `buildState` 의 사용액 합산은 `사용내역` 카드 텍스트에서 `match` 부분 일치로 동적화했습니다.
+- 기존 `add`/`set` 액션·요청 형식은 그대로이며, `cardKey` 로 동적 카드 키를 받습니다. `set` 은 현재 합계와의 차이(±)를 `정정` 행으로 추가합니다.
+- 보안: `var TOKEN = 'YOUR_SECRET_TOKEN';` 플레이스홀더 그대로면 모든 요청이 거부됩니다. 실제 토큰·시트 ID·이메일은 저장소에 없습니다.
+- 규격·오류 코드·배포 순서: [`docs/v1.4-sheet-sync.md`](docs/v1.4-sheet-sync.md) · 설계/이력: [`docs/v1.4-design.md`](docs/v1.4-design.md)
+
+### 4) 버전 · 검증
+- `versionCode 7` · `versionName "1.4.0"` · 같은 `applicationId` · 같은 debug 서명 키 → 기존 앱 위에 덮어 설치하면 저장 데이터·위젯 배치 유지(첫 실행 시 자동 마이그레이션).
+- 단위 테스트 **76개** — `CardItemTest`·`CardRulesTest` 신규, `CardPlanTest`·`ServerSyncTest` 확장. `ci/build-apk.yml` 에 `gradle testDebugUnitTest` 단계를 추가했습니다.
+- `updates/version.json` → `versionCode 7`, `1.4.0`, `updates/card-widget-latest.apk` 도 이 버전 빌드로 교체합니다.

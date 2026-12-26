@@ -10,8 +10,11 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.RemoteViews;
 
+import java.util.List;
+
 /**
- * 홈화면 위젯(기본 4×2, 리사이즈 가능) — v1.2 시안 3 · 큰 히어로 강조형 + v1.3 컴팩트(2×2) 자동 전환.
+ * 홈화면 위젯(기본 4×2, 리사이즈 가능) — v1.2 시안 3 · 큰 히어로 강조형 + v1.3 컴팩트(2×2) 자동 전환
+ * + v1.4 동적 카드(1~6장) 표시.
  *
  * <p>위에서 아래로:</p>
  * <ol>
@@ -19,20 +22,19 @@ import android.widget.RemoteViews;
  *       `전부 달성` 초록), 큰 카드명(첫 미달성 카드명, 전부 달성 시 전환 카드명),
  *       보조 문구(`{N}만 원 더 쓰면 달성` / `실적 전부 달성`), 굵은 진행률 바(파랑 / 전부 달성 초록)</li>
  *   <li><b>구분선</b> (은은한 반투명 1dp)</li>
- *   <li><b>전체 순서 목록</b> — `전체 순서 · 전환: {전환카드명}` + 3줄
- *       (`1. 우리카드` | 게이지 바 | `18 / 30만` | `추천`/`달성`/`대기`)</li>
+ *   <li><b>전체 순서 목록</b> — `전체 순서 · 전환: {전환카드명}` + 카드별 줄
+ *       (`1. 우리카드` | 게이지 바 | `18.0 / 30.0만` | `추천`/`달성`/`대기`)</li>
  * </ol>
  *
- * <p>3장 전부 달성 상태에서는 히어로 패널에 은은한 초록 틴트 + 초록 테두리(w_hero_tint)가 켜지고
- * 라벨·카드명·보조 문구·히어로 바·알약이 초록 계열로 바뀐다.</p>
- *
  * <p>v1.3 — <b>가로로 좁아지면 컴팩트(2×2) 모드로 자동 전환</b>:
- * 위젯 옵션 {@link AppWidgetManager#OPTION_APPWIDGET_MIN_WIDTH}가 230dp 미만이면(손가락으로 2칸까지
- * 줄였을 때 등) {@code widget_card_compact} 레이아웃을 쓴다. 디자인 톤(글래스 배경·히어로·구분선·3줄 목록)은
- * 그대로 두고 글자·여백만 줄이며, 라벨 `지금 쿠팡` · 알약 `1순위`/`완료` · 보조 `12만 남음` ·
- * 소제목 `전환: {전환카드명}` · 목록 `우리` | 바 | `18/30만` | `추천`/`달성`/`대기`로 바꾼다.
- * 130dp 미만으로 더 좁아지면 목록의 상태 글자만 숨기고 바·금액 색으로 구분한다.
- * 리사이즈는 {@link #onAppWidgetOptionsChanged}로 즉시 다시 그린다.</p>
+ * 위젯 옵션 {@link AppWidgetManager#OPTION_APPWIDGET_MIN_WIDTH}가 230dp 미만이면
+ * {@code widget_card_compact} 레이아웃을 쓴다. 130dp 미만이면 목록의 상태 글자만 숨긴다.</p>
+ *
+ * <p>v1.4 — <b>동적 카드(1~6장)</b>: 두 레이아웃 모두 카드 줄 6개 슬롯({@code w_row1}~{@code w_row6})을
+ * 미리 두고, 카드 수와 위젯 높이({@link AppWidgetManager#OPTION_APPWIDGET_MIN_HEIGHT})로 고른 표시 칸 수만큼만
+ * {@code VISIBLE}로 보여 준다. 카드가 표시 칸보다 많으면 추천 카드(첫 미달성)가 목록에서 빠지지 않도록
+ * 보여 줄 구간을 옮기고({@link CardPlan#windowStart}), 소제목에 `N장 중 M장`(컴팩트 `외 N장`)을 붙인다.
+ * 위젯을 세로로 길게 늘리면 더 많은 줄이 보인다.</p>
  *
  * <p>RemoteViews에서 확실히 지원되는 View(FrameLayout, LinearLayout, ImageView, TextView,
  * ProgressBar)만 사용한다. 텍스트 색·바 색은 테마(다크/라이트)에 맞춰 colors.xml의 리소스에서
@@ -46,22 +48,42 @@ public class CardWidgetProvider extends AppWidgetProvider {
     /** 이보다 더 좁으면(110~129dp) 목록의 상태 글자를 숨기고 바·금액 색으로만 구분한다. */
     static final int ULTRA_NARROW_THRESHOLD_DP = 130;
 
+    // v1.4: 위젯 높이(dp)로 표시 가능한 카드 줄 수를 계산하는 추정치.
+    // 4×2(약 170dp) → (170-113)/18 = 3줄, 2×2(약 140dp) → (140-87)/17 = 3줄,
+    // 세로로 늘려 250dp → 6줄. 실제 기기에서 잘리면 이 값만 조정하면 된다.
+    static final int WIDE_CHROME_HEIGHT_DP = 113;
+    static final int WIDE_ROW_HEIGHT_DP = 18;
+    static final int COMPACT_CHROME_HEIGHT_DP = 87;
+    static final int COMPACT_ROW_HEIGHT_DP = 17;
+    /** 높이 옵션을 읽지 못했을 때(0) 기본으로 보여 줄 줄 수 — v1.3까지의 3줄과 같다. */
+    static final int DEFAULT_ROW_CAPACITY = 3;
+    /** 줄 계산 여유 (dp) — 경계값에서 한 줄이 살짝 잘리는 것을 막는다. */
+    static final int HEIGHT_SLACK_DP = 6;
+
     // ---------------------------------------------------------------- 게이지 바 상태
 
     private static final int STATE_BLUE = 0;   // 추천 (파랑)
     private static final int STATE_GREEN = 1;  // 달성 (초록)
     private static final int STATE_GREY = 2;   // 대기 (그레이)
 
-    // ---------------------------------------------------------------- 뷰 id 묶음 (인덱스 0=우리, 1=롯데, 2=하나)
+    // ---------------------------------------------------------------- 뷰 id 묶음 (슬롯 0..5 = 카드 순서, 최대 6장)
 
+    private static final int MAX_ROWS = CardRules.MAX_CARDS;
+
+    private static final int[] ID_ROW_ROOT = {
+            R.id.w_row1, R.id.w_row2, R.id.w_row3, R.id.w_row4, R.id.w_row5, R.id.w_row6
+    };
     private static final int[] ID_ROW_NAME = {
-            R.id.w_row1_name, R.id.w_row2_name, R.id.w_row3_name
+            R.id.w_row1_name, R.id.w_row2_name, R.id.w_row3_name,
+            R.id.w_row4_name, R.id.w_row5_name, R.id.w_row6_name
     };
     private static final int[] ID_ROW_AMOUNT = {
-            R.id.w_row1_amount, R.id.w_row2_amount, R.id.w_row3_amount
+            R.id.w_row1_amount, R.id.w_row2_amount, R.id.w_row3_amount,
+            R.id.w_row4_amount, R.id.w_row5_amount, R.id.w_row6_amount
     };
     private static final int[] ID_ROW_STATUS = {
-            R.id.w_row1_status, R.id.w_row2_status, R.id.w_row3_status
+            R.id.w_row1_status, R.id.w_row2_status, R.id.w_row3_status,
+            R.id.w_row4_status, R.id.w_row5_status, R.id.w_row6_status
     };
     /** 각 행의 게이지 바 6개: [blue_dark, blue_light, green_dark, green_light, grey_dark, grey_light] */
     private static final int[][] ID_ROW_BAR = {
@@ -73,7 +95,16 @@ public class CardWidgetProvider extends AppWidgetProvider {
                     R.id.w_row2_bar_grey_dark, R.id.w_row2_bar_grey_light},
             {R.id.w_row3_bar_blue_dark, R.id.w_row3_bar_blue_light,
                     R.id.w_row3_bar_green_dark, R.id.w_row3_bar_green_light,
-                    R.id.w_row3_bar_grey_dark, R.id.w_row3_bar_grey_light}
+                    R.id.w_row3_bar_grey_dark, R.id.w_row3_bar_grey_light},
+            {R.id.w_row4_bar_blue_dark, R.id.w_row4_bar_blue_light,
+                    R.id.w_row4_bar_green_dark, R.id.w_row4_bar_green_light,
+                    R.id.w_row4_bar_grey_dark, R.id.w_row4_bar_grey_light},
+            {R.id.w_row5_bar_blue_dark, R.id.w_row5_bar_blue_light,
+                    R.id.w_row5_bar_green_dark, R.id.w_row5_bar_green_light,
+                    R.id.w_row5_bar_grey_dark, R.id.w_row5_bar_grey_light},
+            {R.id.w_row6_bar_blue_dark, R.id.w_row6_bar_blue_light,
+                    R.id.w_row6_bar_green_dark, R.id.w_row6_bar_green_light,
+                    R.id.w_row6_bar_grey_dark, R.id.w_row6_bar_grey_light}
     };
     /** 히어로 바 4개: [blue_dark, blue_light, green_dark, green_light] */
     private static final int[] ID_HERO_BAR = {
@@ -86,8 +117,9 @@ public class CardWidgetProvider extends AppWidgetProvider {
         if (appWidgetManager == null) return;
         if (appWidgetIds != null && appWidgetIds.length > 0) {
             for (int appWidgetId : appWidgetIds) {
+                Bundle options = readOptions(appWidgetManager, appWidgetId);
                 appWidgetManager.updateAppWidget(appWidgetId,
-                        buildWidgetViews(context, readMinWidth(appWidgetManager, appWidgetId)));
+                        buildWidgetViews(context, minWidthOf(options), minHeightOf(options)));
             }
         } else {
             updateAllWidgets(context);
@@ -95,7 +127,7 @@ public class CardWidgetProvider extends AppWidgetProvider {
     }
 
     /**
-     * v1.3: 위젯을 손가락으로 리사이즈하면(4×2 ↔ 2×2 등) 새 폭으로 즉시 다시 그린다.
+     * v1.3: 위젯을 손가락으로 리사이즈하면(4×2 ↔ 2×2 등) 새 폭·높이로 즉시 다시 그린다.
      * 가로 폭이 230dp 미만이면 컴팩트 레이아웃, 아니면 기존 4×2 레이아웃.
      */
     @Override
@@ -103,35 +135,41 @@ public class CardWidgetProvider extends AppWidgetProvider {
                                           int appWidgetId, Bundle newOptions) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions);
         if (appWidgetManager == null) return;
-        int minWidth = newOptions == null
-                ? 0
-                : newOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
-        appWidgetManager.updateAppWidget(appWidgetId, buildWidgetViews(context, minWidth));
+        if (newOptions == null) newOptions = new Bundle();
+        appWidgetManager.updateAppWidget(appWidgetId,
+                buildWidgetViews(context, minWidthOf(newOptions), minHeightOf(newOptions)));
     }
 
     /** 홈화면에 놓인 이 위젯 모두를 지금 데이터로 다시 그린다. (앱에서 저장할 때·탭으로 앱이 열릴 때 호출)
-     *  위젯마다 현재 폭이 달라 컴팩트/4×2를 각각 골라 그린다. */
+     *  위젯마다 현재 폭·높이가 달라 컴팩트/4×2·표시 줄 수를 각각 골라 그린다. */
     public static void updateAllWidgets(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         if (manager == null) return;
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, CardWidgetProvider.class));
         if (ids == null || ids.length == 0) return;
         for (int id : ids) {
-            manager.updateAppWidget(id, buildWidgetViews(context, readMinWidth(manager, id)));
+            Bundle options = readOptions(manager, id);
+            manager.updateAppWidget(id, buildWidgetViews(context, minWidthOf(options), minHeightOf(options)));
         }
     }
 
-    /** 위젯 옵션의 최소 가로 폭(dip)을 읽는다. 옵션이 없으면 0(넓은 모드로 간주). */
-    private static int readMinWidth(AppWidgetManager manager, int appWidgetId) {
+    /** 위젯 옵션(폭·높이)을 읽는다. 실패하면 빈 Bundle(0dp = 넓은 레이아웃·기본 3줄). */
+    private static Bundle readOptions(AppWidgetManager manager, int appWidgetId) {
         try {
             Bundle options = manager.getAppWidgetOptions(appWidgetId);
-            if (options != null) {
-                return options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
-            }
+            if (options != null) return options;
         } catch (Exception ignored) {
-            // 옵션을 읽지 못하면 기본(넓은) 레이아웃으로 그린다.
+            // 옵션을 읽지 못하면 기본값으로 그린다.
         }
-        return 0;
+        return new Bundle();
+    }
+
+    private static int minWidthOf(Bundle options) {
+        return options == null ? 0 : options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
+    }
+
+    private static int minHeightOf(Bundle options) {
+        return options == null ? 0 : options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
     }
 
     /** 가로 폭(dip)이 230dp 미만이면 컴팩트(2×2) 레이아웃 */
@@ -149,12 +187,24 @@ public class CardWidgetProvider extends AppWidgetProvider {
         return isCompactWidth(minWidthDp) ? R.layout.widget_card_compact : R.layout.widget_card;
     }
 
-    static RemoteViews buildWidgetViews(Context context) {
-        return buildWidgetViews(context, 0);
+    /**
+     * 위젯 높이(dip)로 목록에 보여 줄 수 있는 카드 줄 수(1~6).
+     * 높이 옵션을 모르면(0 이하) v1.3까지처럼 3줄. 170dp 넓은 위젯 → 3줄, 250dp → 6줄.
+     */
+    static int visibleRowCapacity(boolean compact, int minHeightDp) {
+        if (minHeightDp <= 0) return DEFAULT_ROW_CAPACITY;
+        int chrome = compact ? COMPACT_CHROME_HEIGHT_DP : WIDE_CHROME_HEIGHT_DP;
+        int rowHeight = compact ? COMPACT_ROW_HEIGHT_DP : WIDE_ROW_HEIGHT_DP;
+        int capacity = (minHeightDp - chrome + HEIGHT_SLACK_DP) / rowHeight;
+        return Math.max(1, Math.min(MAX_ROWS, capacity));
     }
 
-    /** 현재 저장된 데이터·테마·투명도·전환 카드 이름과 위젯 폭으로 RemoteViews를 만든다. */
-    static RemoteViews buildWidgetViews(Context context, int minWidthDp) {
+    static RemoteViews buildWidgetViews(Context context) {
+        return buildWidgetViews(context, 0, 0);
+    }
+
+    /** 현재 저장된 동적 카드 목록·테마·투명도·전환 카드 이름과 위젯 폭·높이로 RemoteViews를 만든다. */
+    static RemoteViews buildWidgetViews(Context context, int minWidthDp, int minHeightDp) {
         boolean compact = isCompactWidth(minWidthDp);
         boolean ultraNarrow = isUltraNarrowWidth(minWidthDp);
         boolean dark = !CardStore.THEME_LIGHT.equals(CardStore.getWidgetTheme(context));
@@ -167,17 +217,21 @@ public class CardWidgetProvider extends AppWidgetProvider {
         int alpha = CardStore.getWidgetAlpha(context);
         views.setInt(R.id.widget_bg, "setImageAlpha", Math.round(alpha * 255f / 100f));
 
-        // 3) 데이터 — 카드 3장 + 달성 후 전환 카드 이름
-        long[] spent = new long[CardStore.CARD_COUNT];
-        long[] target = new long[CardStore.CARD_COUNT];
-        String[] names = new String[CardStore.CARD_COUNT];
-        for (int i = 0; i < CardStore.CARD_COUNT; i++) {
-            spent[i] = CardStore.getSpent(context, i);
-            target[i] = CardStore.getTarget(context, i);
-            names[i] = CardStore.getName(i);
+        // 3) 데이터 — 동적 카드 목록(순서 = 추천 순서) + 달성 후 전환 카드 이름
+        List<CardItem> cards = CardStore.getCards(context);
+        int count = cards.size();
+        long[] spent = new long[count];
+        long[] target = new long[count];
+        String[] names = new String[count];
+        for (int i = 0; i < count; i++) {
+            CardItem card = cards.get(i);
+            spent[i] = card.spent;
+            target[i] = card.goal;
+            names[i] = card.name;
         }
         String transition = CardStore.getTransitionCard(context);
         boolean allDone = CardPlan.isAllDone(spent, target);
+        int firstUnmet = CardPlan.firstUnmetIndex(spent, target);
 
         // 4) 히어로 섹션 — "지금 쿠팡 결제 카드" (컴팩트: "지금 쿠팡")
         views.setTextViewText(R.id.w_hero_label,
@@ -211,26 +265,38 @@ public class CardWidgetProvider extends AppWidgetProvider {
         setHeroBar(views, CardPlan.heroPercent(spent, target),
                 allDone ? STATE_GREEN : STATE_BLUE, dark);
 
-        // 5) 전체 순서 목록 — "전체 순서 · 전환: {전환카드명}" (컴팩트: "전체 순서 · {전환카드명}")
+        // 5) 전체 순서 목록 — 카드 수가 표시 칸보다 많으면 추천 카드가 보이는 구간만 보여 준다.
+        int capacity = visibleRowCapacity(compact, minHeightDp);
+        int shown = Math.min(capacity, count);
+        int start = CardPlan.windowStart(count, capacity, firstUnmet);
+        shown = Math.min(shown, count - start);
         views.setTextViewText(R.id.w_order_title,
-                compact ? CardPlan.orderTitleCompact(transition) : CardPlan.orderTitle(transition));
+                compact ? CardPlan.orderTitleCompactWindow(transition, count, shown)
+                        : CardPlan.orderTitleWindow(transition, count, shown));
+
         CardPlan.Status[] statuses = CardPlan.statuses(spent, target);
-        for (int i = 0; i < CardStore.CARD_COUNT; i++) {
-            // 컴팩트: "우리" / "18/30만" / 상태 글자(아주 좁으면 숨김 + 바·금액 색으로 구분)
-            views.setTextViewText(ID_ROW_NAME[i],
-                    compact ? CardPlan.shortName(names[i]) : CardPlan.rowName(i, names[i]));
-            views.setTextViewText(ID_ROW_AMOUNT[i],
-                    compact ? CardPlan.miniAmountText(spent[i], target[i])
-                            : CardPlan.rowAmountText(spent[i], target[i]));
-            views.setTextViewText(ID_ROW_STATUS[i], CardPlan.statusLabel(statuses[i]));
-            views.setTextColor(ID_ROW_STATUS[i], statusColor(context, statuses[i], dark));
-            if (compact) {
-                views.setTextColor(ID_ROW_NAME[i], statusColor(context, statuses[i], dark));
-                views.setTextColor(ID_ROW_AMOUNT[i], statusColor(context, statuses[i], dark));
-                views.setViewVisibility(ID_ROW_STATUS[i], ultraNarrow ? View.GONE : View.VISIBLE);
+        for (int slot = 0; slot < MAX_ROWS; slot++) {
+            if (slot >= shown) {
+                views.setViewVisibility(ID_ROW_ROOT[slot], View.GONE);
+                continue;
             }
-            setRowBar(views, ID_ROW_BAR[i], stateOf(statuses[i]),
-                    CardPlan.barPercent(spent[i], target[i]), dark);
+            int cardIndex = start + slot;
+            views.setViewVisibility(ID_ROW_ROOT[slot], View.VISIBLE);
+            // 컴팩트: "우리" / "18/30만" / 상태 글자(아주 좁으면 숨김 + 바·금액 색으로 구분)
+            views.setTextViewText(ID_ROW_NAME[slot],
+                    compact ? CardPlan.shortName(names[cardIndex]) : CardPlan.rowName(cardIndex, names[cardIndex]));
+            views.setTextViewText(ID_ROW_AMOUNT[slot],
+                    compact ? CardPlan.miniAmountText(spent[cardIndex], target[cardIndex])
+                            : CardPlan.rowAmountText(spent[cardIndex], target[cardIndex]));
+            views.setTextViewText(ID_ROW_STATUS[slot], CardPlan.statusLabel(statuses[cardIndex]));
+            views.setTextColor(ID_ROW_STATUS[slot], statusColor(context, statuses[cardIndex], dark));
+            if (compact) {
+                views.setTextColor(ID_ROW_NAME[slot], statusColor(context, statuses[cardIndex], dark));
+                views.setTextColor(ID_ROW_AMOUNT[slot], statusColor(context, statuses[cardIndex], dark));
+                views.setViewVisibility(ID_ROW_STATUS[slot], ultraNarrow ? View.GONE : View.VISIBLE);
+            }
+            setRowBar(views, ID_ROW_BAR[slot], stateOf(statuses[cardIndex]),
+                    CardPlan.barPercent(spent[cardIndex], target[cardIndex]), dark);
         }
 
         // 6) 위젯을 탭하면 메인 앱(MainActivity)을 연다. (열리면서 새로고침 + 위젯 즉시 갱신 + v1.3 서버 동기화)
@@ -249,7 +315,7 @@ public class CardWidgetProvider extends AppWidgetProvider {
                 dark ? R.drawable.bg_widget_dark : R.drawable.bg_widget_light);
         views.setTextColor(R.id.w_order_title,
                 context.getColor(dark ? R.color.w_dark_order : R.color.w_light_order));
-        for (int i = 0; i < CardStore.CARD_COUNT; i++) {
+        for (int i = 0; i < MAX_ROWS; i++) {
             views.setTextColor(ID_ROW_NAME[i],
                     context.getColor(dark ? R.color.w_dark_row_name : R.color.w_light_row_name));
             views.setTextColor(ID_ROW_AMOUNT[i],

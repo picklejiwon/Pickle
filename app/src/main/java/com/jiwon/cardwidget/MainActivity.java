@@ -26,16 +26,18 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 메인 화면 — 카드 3장의 사용액을 편집하고 홈화면 위젯을 즉시 갱신한다.
+ * 메인 화면 — 카드(1~6장 동적)의 사용액을 편집하고 홈화면 위젯을 즉시 갱신한다.
  *
  * <ul>
  *   <li>카드별 +1만 / +3만 / +5만 / +10만 버튼, 직접 입력 후 저장</li>
+ *   <li>v1.4 카드 관리: 카드 추가·삭제(최소 1장)·이름·목표금액·집계 키워드 수정·순서(▲▼) 변경, 전환 카드 이름</li>
  *   <li>구글 시트 CSV 주소를 넣어 사용액·목표를 불러오기 (선택)</li>
  *   <li>이번 달 0으로 초기화 / 임시 데이터로 되돌리기</li>
  *   <li>위젯 스타일(다크/라이트 글래스 테마, 투명도 프리셋) 즉시 적용 (v1.1)</li>
  *   <li>현재 버전 표시 · 업데이트 확인 (v1.1 → v1.3.2부터 main 브랜치 updates/version.json 확인)</li>
  *   <li>지금 쿠팡 결제 카드 요약 카드 + 달성 후 전환 카드 이름 설정 (v1.2)</li>
- *   <li>Apps Script 웹앱 실시간 양방향 연동 — 열 때 GET 동기화, +금액·직접 입력 저장 시 POST (v1.3)</li>
+ *   <li>Apps Script 웹앱 실시간 양방향 연동 — 열 때 GET 동기화, +금액·직접 입력 저장 시 POST (v1.3),
+ *       카드 구성 변경 시 save_config POST (v1.4)</li>
  * </ul>
  */
 public class MainActivity extends Activity {
@@ -56,8 +58,15 @@ public class MainActivity extends Activity {
         return thread;
     });
 
+    /** 현재 카드 목록 스냅샷 (순서 = 추천 순서). refreshUi()에서 CardStore로부터 다시 읽는다. */
+    private final List<CardItem> cards = new ArrayList<>();
     private final List<CardUi> cardUis = new ArrayList<>();
     private final List<TextView> alphaButtons = new ArrayList<>();
+
+    private LinearLayout cardContainer;
+    private LinearLayout managerContainer;
+    private TextView managerCount;
+    private TextView btnAddCard;
 
     private TextView metaText;
     private TextView totalPill;
@@ -93,23 +102,24 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- 카드 1장 UI 묶음
 
+    /** 카드 편집 블록 하나 — 인덱스가 아니라 카드 key 로 묶는다. (순서가 바뀌어도 같은 카드를 가리킨다) */
     private final class CardUi {
-        final int index;
+        final String key;
+        final TextView name;
         final TextView badge;
         final TextView amount;
         final TextView pct;
         final ProgressBar bar;
         final EditText input;
 
-        CardUi(View root, int index) {
-            this.index = index;
-            TextView name = root.findViewById(R.id.card_name);
+        CardUi(View root, String key) {
+            this.key = key;
+            name = root.findViewById(R.id.card_name);
             badge = root.findViewById(R.id.card_badge);
             amount = root.findViewById(R.id.card_amount);
             pct = root.findViewById(R.id.card_pct);
             bar = root.findViewById(R.id.card_bar);
             input = root.findViewById(R.id.input_amount);
-            name.setText(CardStore.getName(index));
 
             int[] quickIds = {R.id.btn_plus1, R.id.btn_plus3, R.id.btn_plus5, R.id.btn_plus10};
             for (int i = 0; i < quickIds.length; i++) {
@@ -129,34 +139,40 @@ public class MainActivity extends Activity {
         }
 
         void addQuick(long delta) {
-            long spent = CardStore.getSpent(MainActivity.this, index) + delta;
-            CardStore.setSpent(MainActivity.this, index, spent);
-            afterChange(CardStore.getName(index) + " +" + CardStore.formatNumber(delta) + "원 → " + CardStore.formatWon(spent));
-            // v1.3: 서버 모드면 로컬 반영 직후 시트에 추가(add)로 기록한다.
-            pushServerChange(ServerSync.ACTION_ADD, index, delta);
+            CardItem card = findCard(key);
+            if (card == null) return;
+            long spent = card.spent + delta;
+            CardStore.setSpent(MainActivity.this, key, spent);
+            afterChange(card.name + " +" + CardStore.formatNumber(delta) + "원 → " + CardStore.formatWon(spent));
+            // v1.3: 서버 모드면 로컬 반영 직후 시트에 추가(add)로 기록한다. (v1.4: 동적 cardKey 그대로)
+            pushServerChange(ServerSync.ACTION_ADD, key, delta);
         }
 
         void saveTyped() {
+            CardItem card = findCard(key);
+            if (card == null) return;
             long parsed = CardStore.parseAmount(input.getText().toString());
             if (parsed < 0L) {
                 Toast.makeText(MainActivity.this, "금액을 숫자로 입력해 주세요. (예: 230000)", Toast.LENGTH_SHORT).show();
                 return;
             }
-            CardStore.setSpent(MainActivity.this, index, parsed);
+            CardStore.setSpent(MainActivity.this, key, parsed);
             input.setText("");
             hideKeyboard(input);
-            afterChange(CardStore.getName(index) + " 사용액 " + CardStore.formatWon(parsed) + " 저장");
+            afterChange(card.name + " 사용액 " + CardStore.formatWon(parsed) + " 저장");
             // v1.3: 서버 모드면 로컬 반영 직후 시트에 정정(set)으로 기록한다.
-            pushServerChange(ServerSync.ACTION_SET, index, parsed);
+            pushServerChange(ServerSync.ACTION_SET, key, parsed);
         }
 
-        void bind() {
-            long spent = CardStore.getSpent(MainActivity.this, index);
-            long target = CardStore.getTarget(MainActivity.this, index);
+        void bind(CardItem card) {
+            if (card == null) return;
+            long spent = card.spent;
+            long target = card.goal;
             long remain = Math.max(0L, target - spent);
             int percent = CardStore.percent(spent, target);
             boolean achieved = target > 0L && spent >= target;
 
+            name.setText(card.name);
             amount.setText(CardStore.formatNumber(spent) + "원 / " + CardStore.formatNumber(target) + "원");
             pct.setText(percent + "%");
             bar.setProgress(percent);
@@ -195,7 +211,7 @@ public class MainActivity extends Activity {
         totalSub = findViewById(R.id.total_sub);
         totalBar = findViewById(R.id.total_bar);
 
-        // 달성 후 전환 카드 이름 (v1.2)
+        // 달성 후 전환 카드 이름 (v1.2 → v1.4 서버 동기화)
         transitionNameInput = findViewById(R.id.transition_name);
         transitionSave = findViewById(R.id.btn_transition_save);
         transitionNameInput.setText(CardStore.getTransitionCard(this));
@@ -252,12 +268,12 @@ public class MainActivity extends Activity {
         TextView versionText = findViewById(R.id.version_text);
         versionText.setText(getString(R.string.version_fmt, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE));
 
-        LinearLayout container = findViewById(R.id.card_container);
-        for (int i = 0; i < CardStore.CARD_COUNT; i++) {
-            View item = getLayoutInflater().inflate(R.layout.item_card_editor, container, false);
-            container.addView(item);
-            cardUis.add(new CardUi(item, i));
-        }
+        // 카드 관리 (v1.4) — 카드 수만큼 카드 편집 블록·관리 줄을 refreshUi()에서 동적으로 채운다.
+        cardContainer = findViewById(R.id.card_container);
+        managerContainer = findViewById(R.id.manager_container);
+        managerCount = findViewById(R.id.manager_count);
+        btnAddCard = findViewById(R.id.btn_add_card);
+        btnAddCard.setOnClickListener(v -> showCardDialog(null));
 
         findViewById(R.id.btn_sheet_save).setOnClickListener(v -> saveSheetUrl());
         btnSheetLoad.setOnClickListener(v -> loadFromSheet());
@@ -279,23 +295,228 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------------------------------------------------------------- 카드 목록 · 동적 화면
+
+    private void reloadCards() {
+        cards.clear();
+        cards.addAll(CardStore.getCards(this));
+    }
+
+    private CardItem findCard(String key) {
+        int index = CardRules.indexOfKey(cards, key);
+        return index < 0 ? null : cards.get(index);
+    }
+
+    /** 카드 편집 블록이 현재 카드 목록과 순서·개수가 같은지 확인하고, 다르면 다시 만든다. */
+    private void ensureCardEditorsMatch() {
+        boolean same = cardUis.size() == cards.size();
+        if (same) {
+            for (int i = 0; i < cards.size(); i++) {
+                if (!cardUis.get(i).key.equals(cards.get(i).key)) {
+                    same = false;
+                    break;
+                }
+            }
+        }
+        if (!same) rebuildCardEditors();
+    }
+
+    private void rebuildCardEditors() {
+        cardContainer.removeAllViews();
+        cardUis.clear();
+        for (CardItem card : cards) {
+            View item = getLayoutInflater().inflate(R.layout.item_card_editor, cardContainer, false);
+            cardContainer.addView(item);
+            cardUis.add(new CardUi(item, card.key));
+        }
+    }
+
+    /** 카드 관리 목록(이름·목표·집계 키워드 + ▲▼수정삭제)을 현재 카드로 다시 그린다. */
+    private void rebuildManagerRows() {
+        managerContainer.removeAllViews();
+        int count = cards.size();
+        managerCount.setText(getString(R.string.manager_count_fmt, count, CardRules.MAX_CARDS));
+        boolean canAdd = count < CardRules.MAX_CARDS;
+        btnAddCard.setEnabled(canAdd);
+        btnAddCard.setAlpha(canAdd ? 1f : 0.45f);
+
+        for (int i = 0; i < count; i++) {
+            final CardItem card = cards.get(i);
+            View row = getLayoutInflater().inflate(R.layout.item_card_manager, managerContainer, false);
+            TextView name = row.findViewById(R.id.mgr_name);
+            TextView sub = row.findViewById(R.id.mgr_sub);
+            TextView up = row.findViewById(R.id.mgr_up);
+            TextView down = row.findViewById(R.id.mgr_down);
+            TextView edit = row.findViewById(R.id.mgr_edit);
+            TextView delete = row.findViewById(R.id.mgr_delete);
+
+            name.setText((i + 1) + ". " + card.name);
+            sub.setText(getString(R.string.manager_sub_fmt,
+                    CardStore.formatWon(card.goal), card.match));
+
+            boolean canUp = i > 0;
+            boolean canDown = i < count - 1;
+            up.setEnabled(canUp);
+            up.setAlpha(canUp ? 1f : 0.3f);
+            down.setEnabled(canDown);
+            down.setAlpha(canDown ? 1f : 0.3f);
+
+            up.setOnClickListener(v -> moveCard(card.key, -1));
+            down.setOnClickListener(v -> moveCard(card.key, +1));
+            edit.setOnClickListener(v -> showCardDialog(card));
+            delete.setOnClickListener(v -> confirmDeleteCard(card));
+
+            managerContainer.addView(row);
+        }
+    }
+
+    // ---------------------------------------------------------------- 카드 관리 동작 (v1.4)
+
+    private void moveCard(String key, int delta) {
+        reloadCards();
+        int index = CardRules.indexOfKey(cards, key);
+        int target = index + delta;
+        if (index < 0 || target < 0 || target >= cards.size()) return;
+        List<CardItem> updated = new ArrayList<>(cards);
+        CardItem moved = updated.get(index);
+        updated.set(index, updated.get(target));
+        updated.set(target, moved);
+        CardStore.saveCards(this, updated);
+        afterCardConfigChange(getString(R.string.manager_moved_fmt, moved.name));
+    }
+
+    private void confirmDeleteCard(CardItem card) {
+        if (cards.size() <= CardRules.MIN_CARDS) {
+            Toast.makeText(this, R.string.manager_min_toast, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.manager_delete_title)
+                .setMessage(getString(R.string.manager_delete_message_fmt, card.name))
+                .setPositiveButton(R.string.manager_delete, (dialog, which) -> deleteCard(card.key))
+                .setNegativeButton(R.string.manager_cancel, null)
+                .show();
+    }
+
+    private void deleteCard(String key) {
+        reloadCards();
+        int index = CardRules.indexOfKey(cards, key);
+        if (index < 0) return;
+        if (cards.size() <= CardRules.MIN_CARDS) {
+            Toast.makeText(this, R.string.manager_min_toast, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<CardItem> updated = new ArrayList<>(cards);
+        CardItem removed = updated.remove(index);
+        CardStore.saveCards(this, updated);
+        afterCardConfigChange(getString(R.string.manager_deleted_fmt, removed.name));
+    }
+
+    /** 카드 추가(editing == null) 또는 수정 대화상자. 이름·목표금액·집계 키워드 입력. */
+    private void showCardDialog(CardItem editing) {
+        reloadCards();
+        if (editing == null && cards.size() >= CardRules.MAX_CARDS) {
+            Toast.makeText(this, R.string.manager_max_toast, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        View view = getLayoutInflater().inflate(R.layout.dialog_card_edit, null);
+        EditText nameInput = view.findViewById(R.id.edit_name);
+        EditText goalInput = view.findViewById(R.id.edit_goal);
+        EditText matchInput = view.findViewById(R.id.edit_match);
+        if (editing != null) {
+            nameInput.setText(editing.name);
+            goalInput.setText(String.valueOf(editing.goal));
+            matchInput.setText(editing.match);
+        } else {
+            goalInput.setText("300000");
+        }
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(editing == null ? R.string.card_dialog_add_title : R.string.card_dialog_edit_title)
+                .setView(view)
+                .setPositiveButton(R.string.card_dialog_save, null)
+                .setNegativeButton(R.string.manager_cancel, null)
+                .create();
+        dialog.show();
+        // 검증에 실패하면 대화상자를 닫지 않도록 기본 버튼 리스너를 덮어쓴다.
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = CardRules.normalizeName(nameInput.getText().toString());
+            if (!CardRules.isValidName(name)) {
+                Toast.makeText(this, R.string.card_name_invalid, Toast.LENGTH_SHORT).show();
+                nameInput.requestFocus();
+                return;
+            }
+            long goal = CardStore.parseAmount(goalInput.getText().toString());
+            if (!CardRules.isValidGoal(goal)) {
+                Toast.makeText(this, R.string.card_goal_invalid, Toast.LENGTH_SHORT).show();
+                goalInput.requestFocus();
+                return;
+            }
+            String rawMatch = matchInput.getText().toString().trim();
+            String match = rawMatch.isEmpty() ? CardRules.matchFromName(name) : CardRules.normalizeMatch(rawMatch);
+
+            reloadCards();
+            List<CardItem> candidate = new ArrayList<>();
+            if (editing == null) {
+                if (cards.size() >= CardRules.MAX_CARDS) {
+                    Toast.makeText(this, R.string.manager_max_toast, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                List<String> keys = new ArrayList<>();
+                for (CardItem c : cards) keys.add(c.key);
+                String key = CardRules.generateKey(keys, System.currentTimeMillis());
+                candidate.addAll(cards);
+                candidate.add(new CardItem(key, name, match, goal, 0L));
+            } else {
+                for (CardItem c : cards) {
+                    if (c.key.equals(editing.key)) {
+                        candidate.add(c.withName(name).withMatch(match).withGoal(goal));
+                    } else {
+                        candidate.add(c);
+                    }
+                }
+            }
+            String error = CardRules.validateCards(candidate);
+            if (error != null) {
+                Toast.makeText(this, ServerSync.explainError(error), Toast.LENGTH_LONG).show();
+                return;
+            }
+            CardStore.saveCards(this, candidate);
+            dialog.dismiss();
+            afterCardConfigChange(getString(
+                    editing == null ? R.string.manager_added_fmt : R.string.manager_edited_fmt, name));
+        });
+    }
+
+    /** 카드 구성(추가·수정·삭제·순서·전환 카드 이름)이 바뀌면 화면·위젯 갱신 + 서버 모드면 save_config 전송 */
+    private void afterCardConfigChange(String message) {
+        afterChange(message);
+        pushServerSaveConfig();
+    }
+
     // ---------------------------------------------------------------- 화면 갱신
 
     private void refreshUi() {
+        reloadCards();
+        ensureCardEditorsMatch();
+        rebuildManagerRows();
+
+        int n = cards.size();
         long totalSpent = 0L;
         long totalTarget = 0L;
-        long[] spentArr = new long[CardStore.CARD_COUNT];
-        long[] targetArr = new long[CardStore.CARD_COUNT];
-        String[] nameArr = new String[CardStore.CARD_COUNT];
-        for (int i = 0; i < CardStore.CARD_COUNT; i++) {
-            spentArr[i] = CardStore.getSpent(this, i);
-            targetArr[i] = CardStore.getTarget(this, i);
-            nameArr[i] = CardStore.getName(i);
+        long[] spentArr = new long[n];
+        long[] targetArr = new long[n];
+        String[] nameArr = new String[n];
+        for (int i = 0; i < n; i++) {
+            CardItem card = cards.get(i);
+            spentArr[i] = card.spent;
+            targetArr[i] = card.goal;
+            nameArr[i] = card.name;
             totalSpent += spentArr[i];
             totalTarget += targetArr[i];
         }
 
-        // 지금 쿠팡 결제 카드 (v1.2): 첫 미달성 카드, 3장 전부 달성하면 전환 카드
+        // 지금 쿠팡 결제 카드 (v1.2): 첫 미달성 카드, 전부 달성하면 전환 카드
         String transition = CardStore.getTransitionCard(this);
         boolean allDone = CardPlan.isAllDone(spentArr, targetArr);
         int heroPercent = CardPlan.heroPercent(spentArr, targetArr);
@@ -320,14 +541,14 @@ public class MainActivity extends Activity {
         metaText.setText(CardStore.getMonth(this) + " · " + CardStore.sourceLabelLong(this));
 
         for (CardUi ui : cardUis) {
-            ui.bind();
+            ui.bind(findCard(ui.key));
         }
         sheetStatus.setText(buildSheetStatus());
         bindStyle();
         updateServerStatus();
     }
 
-    /** 달성 후 전환 카드 이름 저장 (v1.2) */
+    /** 달성 후 전환 카드 이름 저장 (v1.2 → v1.4: 서버 모드면 save_config로 시트에도 저장) */
     private void saveTransitionName() {
         String raw = transitionNameInput.getText().toString().trim();
         if (raw.isEmpty()) {
@@ -338,7 +559,7 @@ public class MainActivity extends Activity {
         CardStore.setTransitionCard(this, clean);
         transitionNameInput.setText(clean);
         hideKeyboard(transitionNameInput);
-        afterChange("달성 후 전환 카드: " + clean);
+        afterCardConfigChange("달성 후 전환 카드: " + clean);
     }
 
     /** 어느 한 곳이 바뀌면 화면·위젯을 함께 갱신하고 토스트를 띄운다. */
@@ -515,12 +736,11 @@ public class MainActivity extends Activity {
      * +금액 버튼(add)이나 직접 입력 저장(set)을 시트에 POST하고, 응답으로 받은 최신 상태로 재동기화한다.
      * 로컬 반영은 호출 전에 이미 끝나 있다. 서버 모드가 아니면 아무 일도 하지 않는다.
      */
-    private void pushServerChange(String action, int cardIndex, long amount) {
+    private void pushServerChange(String action, String cardKey, long amount) {
         if (!CardStore.isServerConfigured(this)) return;
+        if (cardKey == null || cardKey.isEmpty()) return;
         final String url = CardStore.getServerUrl(this);
         final String token = CardStore.getServerToken(this);
-        final String cardKey = ServerSync.keyForIndex(cardIndex);
-        if (cardKey.isEmpty()) return;
         final String body = ServerSync.buildActionJson(token, action, cardKey, amount, ServerSync.DEFAULT_NOTE);
         beginServerOp();
         SYNC_EXECUTOR.execute(() -> {
@@ -544,6 +764,43 @@ public class MainActivity extends Activity {
                     return;
                 }
                 // 응답은 GET과 같은 최신 상태 JSON — 서버 기준으로 다시 맞춘다.
+                applyServerState(finalState);
+                endServerOp();
+            });
+        });
+    }
+
+    /**
+     * 카드 구성(추가·수정·삭제·순서·전환 카드 이름)을 시트에 POST(save_config)한다. (v1.4)
+     * 서버 모드가 아니면 아무 일도 하지 않는다. 성공하면 서버가 돌려준 최신 상태로 다시 맞춘다.
+     */
+    private void pushServerSaveConfig() {
+        if (!CardStore.isServerConfigured(this)) return;
+        final String url = CardStore.getServerUrl(this);
+        final String token = CardStore.getServerToken(this);
+        final String body = ServerSync.buildSaveConfigJson(token,
+                CardStore.getTransitionCard(this), CardStore.getCards(this));
+        beginServerOp();
+        SYNC_EXECUTOR.execute(() -> {
+            String error = null;
+            ServerSync.ServerState state = null;
+            try {
+                String json = CardStore.postServerAction(url, body);
+                state = ServerSync.parseState(json);
+            } catch (Exception e) {
+                error = errorMessage(e);
+            }
+            final String finalError = error;
+            final ServerSync.ServerState finalState = state;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (finalError != null) {
+                    CardStore.setServerError(MainActivity.this, finalError);
+                    endServerOp();
+                    Toast.makeText(MainActivity.this,
+                            getString(R.string.server_save_failed_fmt, finalError), Toast.LENGTH_LONG).show();
+                    return;
+                }
                 applyServerState(finalState);
                 endServerOp();
             });
@@ -647,12 +904,6 @@ public class MainActivity extends Activity {
     /**
      * main 브랜치의 {@code updates/version.json}을 확인한다. (추가 권한 없음 — HTTPS GET, v1.3.2)
      * GitHub Releases API는 403 권한 문제로 자동 업로드가 막혀 version.json 방식으로 바꿨다.
-     * <ul>
-     *   <li>원격 versionCode가 현재 빌드보다 높으면 → 새 버전 이름(v{versionName}) + notes 대화상자,
-     *       [다운로드] 버튼이 외부 브라우저(ACTION_VIEW)로 apkUrl을 연다.</li>
-     *   <li>같거나 낮으면 → "최신 버전이에요 (v1.3.2)" 토스트.</li>
-     *   <li>404·네트워크 오류·깨진 JSON → 친절한 한글 오류 메시지 (크래시 없음).</li>
-     * </ul>
      */
     private void checkUpdate() {
         if (updateChecking) return;

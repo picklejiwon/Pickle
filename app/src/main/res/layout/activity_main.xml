@@ -196,7 +196,71 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- 카드별 편집 블록 3개가 코드로 이 컨테이너에 추가됩니다 -->
+        <!-- 카드 관리 (v1.4): 카드 추가·삭제·이름·목표·순서 변경 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/manager_title"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/manager_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:textColor="@color/text_quiet"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:lineSpacingExtra="2dp"
+                android:text="@string/manager_desc"
+                android:textColor="@color/text_quiet"
+                android:textSize="12sp" />
+
+            <!-- 카드 수만큼 item_card_manager.xml 이 코드로 추가됩니다 -->
+            <LinearLayout
+                android:id="@+id/manager_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <TextView
+                android:id="@+id/btn_add_card"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_btn_key"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="@string/manager_add"
+                android:textColor="@color/on_hero"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- 카드별 편집 블록이 코드로 이 컨테이너에 추가됩니다 (v1.4: 카드 수만큼 동적) -->
         <LinearLayout
             android:id="@+id/card_container"
             android:layout_width="match_parent"

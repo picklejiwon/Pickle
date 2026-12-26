@@ -14,12 +14,16 @@ import java.util.Locale;
  * </pre>
  *
  * <p>"지금 쿠팡 결제 카드"는 순서대로 보았을 때 <b>첫 번째 미달성 카드</b>이고,
- * 3장 전부 달성하면 전환 카드가 된다. 위젯(시안 3 · 큰 히어로 강조형)과 앱 상단 요약 카드가
+ * 모든 카드를 달성하면 전환 카드가 된다. 위젯(시안 3 · 큰 히어로 강조형)과 앱 상단 요약 카드가
  * 모두 이 클래스의 결과를 그대로 사용한다.</p>
+ *
+ * <p>v1.4: 카드 수가 1~6장으로 바뀌어도 그대로 동작한다 — 모든 함수가 배열 길이를 기준으로 계산한다.
+ * 위젯에 다 못 보여 줄 만큼 카드가 많을 때 보여 줄 구간 계산({@link #windowStart})과
+ * 잘린 목록 제목({@link #orderTitleWindow}, {@link #orderTitleCompactWindow})만 추가했다.</p>
  */
 public final class CardPlan {
 
-    /** 추천 카드 없음 = 3장 전부 달성 */
+    /** 추천 카드 없음 = 모든 카드 달성 */
     public static final int NO_RECOMMENDATION = -1;
 
     /** 앱에서 이름을 바꾸지 않았을 때의 전환 카드 기본 이름 */
@@ -49,8 +53,8 @@ public final class CardPlan {
     }
 
     /**
-     * 순서대로 보았을 때 첫 번째 미달성 카드의 인덱스 (0 = 우리, 1 = 롯데, 2 = 하나).
-     * 3장을 모두 달성했으면 {@link #NO_RECOMMENDATION}(-1)을 돌려준다.
+     * 순서대로 보았을 때 첫 번째 미달성 카드의 인덱스 (0부터).
+     * 모든 카드를 달성했으면 {@link #NO_RECOMMENDATION}(-1)을 돌려준다.
      */
     public static int firstUnmetIndex(long[] spent, long[] target) {
         int count = Math.min(spent.length, target.length);
@@ -60,14 +64,14 @@ public final class CardPlan {
         return NO_RECOMMENDATION;
     }
 
-    /** 3장 전부 달성했는지 */
+    /** 모든 카드를 달성했는지 */
     public static boolean isAllDone(long[] spent, long[] target) {
         return firstUnmetIndex(spent, target) == NO_RECOMMENDATION;
     }
 
     // ---------------------------------------------------------------- 히어로 문구
 
-    /** 추천 카드의 순위(1부터). 3장 전부 달성하면 0 */
+    /** 추천 카드의 순위(1부터). 모든 카드를 달성하면 0 */
     public static int rank(long[] spent, long[] target) {
         int index = firstUnmetIndex(spent, target);
         return index < 0 ? 0 : index + 1;
@@ -75,7 +79,7 @@ public final class CardPlan {
 
     /**
      * 히어로에 크게 보여 줄 카드명.
-     * 첫 미달성 카드명, 3장 전부 달성하면 전환 카드명(기본 "쿠팡와우카드").
+     * 첫 미달성 카드명, 모든 카드를 달성하면 전환 카드명(기본 "쿠팡와우카드").
      */
     public static String heroName(long[] spent, long[] target, String[] names, String transitionName) {
         int index = firstUnmetIndex(spent, target);
@@ -90,7 +94,7 @@ public final class CardPlan {
         return String.format(Locale.KOREA, "%d순위 진행중", index + 1);
     }
 
-    /** 추천 카드의 남은 금액(원). 3장 전부 달성하면 0 */
+    /** 추천 카드의 남은 금액(원). 모든 카드를 달성하면 0 */
     public static long heroRemain(long[] spent, long[] target) {
         int index = firstUnmetIndex(spent, target);
         if (index < 0) return 0L;
@@ -157,7 +161,7 @@ public final class CardPlan {
     }
 
     /**
-     * 히어로 진행률: 추천 카드의 진행률(미달성이면 99를 넘지 않음), 3장 전부 달성하면 100.
+     * 히어로 진행률: 추천 카드의 진행률(미달성이면 99를 넘지 않음), 모든 카드를 달성하면 100.
      */
     public static int heroPercent(long[] spent, long[] target) {
         int index = firstUnmetIndex(spent, target);
@@ -209,6 +213,45 @@ public final class CardPlan {
     /** v1.3 컴팩트(2×2) 위젯 소제목: "전환: 쿠팡와우카드" (좁은 폭에서도 잘리지 않게 짧게) */
     public static String orderTitleCompact(String transitionName) {
         return "전환: " + normalizeTransitionName(transitionName);
+    }
+
+    // ---------------------------------------------------------------- 잘린 목록 (v1.4)
+
+    /**
+     * 위젯 목록에 카드를 다 보여 주지 못할 때(표시 칸 수 &lt; 전체 카드 수) 어느 카드부터 보여 줄지 정한다.
+     * 추천 카드(첫 미달성)가 화면 밖으로 밀리지 않도록, 추천 카드가 표시 범위 밖이면 그 카드부터 시작한다.
+     *
+     * @param count           전체 카드 수
+     * @param capacity        위젯에 보여 줄 수 있는 줄 수 (1 이상)
+     * @param firstUnmetIndex 첫 미달성 카드 인덱스 (전부 달성 = -1)
+     * @return 표시를 시작할 카드 인덱스 (0 ~ count - capacity)
+     */
+    public static int windowStart(int count, int capacity, int firstUnmetIndex) {
+        if (count <= 0 || capacity <= 0) return 0;
+        int cap = Math.min(capacity, count);
+        if (count <= cap) return 0;
+        if (firstUnmetIndex < 0 || firstUnmetIndex < cap) return 0;
+        return Math.min(firstUnmetIndex, count - cap);
+    }
+
+    /**
+     * 4×2 목록 소제목. 다 보여 줄 때는 기존 그대로, 잘렸을 때는 "전체 순서(6장 중 3장) · 전환: 쿠팡와우카드".
+     */
+    public static String orderTitleWindow(String transitionName, int totalCount, int shownCount) {
+        if (totalCount > 0 && shownCount > 0 && shownCount < totalCount) {
+            return "전체 순서(" + totalCount + "장 중 " + shownCount + "장) · 전환: " + normalizeTransitionName(transitionName);
+        }
+        return orderTitle(transitionName);
+    }
+
+    /**
+     * 2×2 컴팩트 목록 소제목. 잘렸을 때는 "전환: 쿠팡와우카드 · 외 3장".
+     */
+    public static String orderTitleCompactWindow(String transitionName, int totalCount, int shownCount) {
+        if (totalCount > 0 && shownCount > 0 && shownCount < totalCount) {
+            return "전환: " + normalizeTransitionName(transitionName) + " · 외 " + (totalCount - shownCount) + "장";
+        }
+        return orderTitleCompact(transitionName);
     }
 
     /** 전환 규칙 한 줄: "우리카드 → 롯데카드 → 하나카드 → 쿠팡와우카드" */

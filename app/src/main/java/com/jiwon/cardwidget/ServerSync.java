@@ -12,16 +12,22 @@ import java.util.Map;
 /**
  * Google Apps Script 웹앱 실시간 연동 — 순수 자바(Android 의존 없음, 단위 테스트 대상).
  *
- * <p>서버 API 규격 ({@code Code.gs} v1.0):</p>
+ * <p>서버 API 규격 ({@code Code.gs} v1.4, v1.0 응답과 하위 호환):</p>
  * <pre>
  * GET  {webAppUrl}?token={token}
- *   → {"ok":true,"month":"2026-12","updatedAt":"...","transitionCard":"쿠팡와우카드",
- *      "cards":[{"key":"woori","name":"우리카드","used":180000,"goal":300000}, ...]}
+ *   → {"ok":true,"apiVersion":2,"maxCards":6,"month":"2026-12","updatedAt":"...",
+ *      "transitionCard":"쿠팡와우카드",
+ *      "cards":[{"key":"woori","name":"우리카드","match":"우리","used":180000,"goal":300000}, ...]}
  * POST {webAppUrl}  (Content-Type: application/json, 302 리다이렉트는 CardStore가 따라감)
  *   → {"token":"...","action":"add","cardKey":"woori","amount":10000,"note":"위젯 앱 입력"}
  *   → {"token":"...","action":"set","cardKey":"woori","amount":250000,"note":"위젯 앱 입력"}
+ *   → {"token":"...","action":"save_config","transitionCard":"쿠팡와우카드",
+ *      "cards":[{"key":"woori","name":"우리카드","match":"우리","goal":300000}, ...]}
  *   응답은 GET과 동일한 최신 상태 JSON.
  * </pre>
+ *
+ * <p>v1.4: 카드 키 매핑({@code woori·lotte·hana})을 없앴다. 카드마다 {@link CardItem#key}가 있고
+ * add·set·save_config 모두 그 키를 그대로 쓴다. 카드 구성 저장은 {@link #buildSaveConfigJson}이 만든다.</p>
  *
  * <p>이 클래스는 URL 만들기, 요청 JSON 만들기, 응답 JSON 해석(작은 순수 자바 JSON 파서 포함)을
  * 담당한다. 네트워크 통신과 SharedPreferences 저장은 {@link CardStore}, 화면은 {@code MainActivity}가 맡는다.</p>
@@ -32,29 +38,15 @@ public final class ServerSync {
     public static final String ACTION_ADD = "add";
     /** 금액 정정 요청 (사용액을 amount로 맞춘다) */
     public static final String ACTION_SET = "set";
+    /** 카드 구성 저장 요청 (v1.4) — 카드 목록(순서·이름·집계 키워드·목표)과 전환 카드 이름을 통째로 보낸다 */
+    public static final String ACTION_SAVE_CONFIG = "save_config";
     /** 앱이 보내는 기본 메모 — 시트 '사용내역' 탭의 항목 칸에 남는다 */
     public static final String DEFAULT_NOTE = "위젯 앱 입력";
 
-    /** 앱 카드 인덱스(0=우리, 1=롯데, 2=하나) ↔ 서버 카드 key */
-    private static final String[] CARD_KEYS = {"woori", "lotte", "hana"};
+    /** 서버가 동적 카드 목록(save_config)을 지원하는 응답 apiVersion */
+    public static final int API_VERSION_DYNAMIC = 2;
 
     private ServerSync() {
-    }
-
-    // ---------------------------------------------------------------- 카드 키 매핑
-
-    public static String keyForIndex(int index) {
-        if (index < 0 || index >= CARD_KEYS.length) return "";
-        return CARD_KEYS[index];
-    }
-
-    public static int indexForKey(String key) {
-        if (key == null) return -1;
-        String normalized = key.trim().toLowerCase(Locale.ROOT);
-        for (int i = 0; i < CARD_KEYS.length; i++) {
-            if (CARD_KEYS[i].equals(normalized)) return i;
-        }
-        return -1;
     }
 
     // ---------------------------------------------------------------- 요청 만들기
@@ -89,6 +81,40 @@ public final class ServerSync {
         } catch (UnsupportedEncodingException e) {
             return value;
         }
+    }
+
+    /**
+     * 카드 구성 저장(save_config) POST 본문 JSON을 만든다. (v1.4)
+     *
+     * <p>{@code {"token":"...","action":"save_config","transitionCard":"쿠팡와우카드",
+     * "cards":[{"key":"woori","name":"우리카드","match":"우리","goal":300000}, ...]}}</p>
+     *
+     * <p>cards 배열의 순서가 곧 카드 순서(설정 탭의 order 1,2,3…)다. 사용액(used/spent)은 보내지 않는다 —
+     * 시트의 사용내역 기록은 그대로 두고 카드 정의만 바꾼다.</p>
+     */
+    public static String buildSaveConfigJson(String token, String transitionCard, List<CardItem> cards) {
+        StringBuilder sb = new StringBuilder(256);
+        sb.append('{');
+        sb.append("\"token\":").append(jsonString(token == null ? "" : token)).append(',');
+        sb.append("\"action\":").append(jsonString(ACTION_SAVE_CONFIG)).append(',');
+        sb.append("\"transitionCard\":").append(jsonString(CardPlan.normalizeTransitionName(transitionCard))).append(',');
+        sb.append("\"cards\":[");
+        if (cards != null) {
+            boolean first = true;
+            for (CardItem card : cards) {
+                if (card == null) continue;
+                if (!first) sb.append(',');
+                first = false;
+                sb.append('{');
+                sb.append("\"key\":").append(jsonString(card.key)).append(',');
+                sb.append("\"name\":").append(jsonString(card.name)).append(',');
+                sb.append("\"match\":").append(jsonString(card.match)).append(',');
+                sb.append("\"goal\":").append(card.goal);
+                sb.append('}');
+            }
+        }
+        sb.append("]}");
+        return sb.toString();
     }
 
     /**
@@ -161,12 +187,15 @@ public final class ServerSync {
     public static final class CardState {
         public final String key;
         public final String name;
+        /** 시트 '사용내역' 집계 키워드 (v1.4 서버 응답에만 있고, v1.0 응답에는 없어 빈 문자열) */
+        public final String match;
         public final long used;
         public final long goal;
 
-        CardState(String key, String name, long used, long goal) {
+        CardState(String key, String name, String match, long used, long goal) {
             this.key = key == null ? "" : key.trim().toLowerCase(Locale.ROOT);
             this.name = name == null ? "" : name.trim();
+            this.match = match == null ? "" : match.trim();
             this.used = Math.max(0L, used);
             this.goal = Math.max(0L, goal);
         }
@@ -174,16 +203,26 @@ public final class ServerSync {
 
     /** GET/POST 응답으로 받은 최신 상태 전체 */
     public static final class ServerState {
+        public final int apiVersion;
+        public final int maxCards;
         public final String month;
         public final String updatedAt;
         public final String transitionCard;
         public final List<CardState> cards;
 
-        ServerState(String month, String updatedAt, String transitionCard, List<CardState> cards) {
+        ServerState(int apiVersion, int maxCards, String month, String updatedAt,
+                    String transitionCard, List<CardState> cards) {
+            this.apiVersion = apiVersion;
+            this.maxCards = maxCards;
             this.month = month == null ? "" : month.trim();
             this.updatedAt = updatedAt == null ? "" : updatedAt.trim();
             this.transitionCard = transitionCard == null ? "" : transitionCard.trim();
             this.cards = Collections.unmodifiableList(cards);
+        }
+
+        /** 서버가 save_config(동적 카드 목록)를 지원하는지 — v1.0 서버는 apiVersion 이 없어 false */
+        public boolean supportsDynamicCards() {
+            return apiVersion >= API_VERSION_DYNAMIC;
         }
 
         /** 서버 key("woori" 등)로 카드 찾기. 없으면 null */
@@ -196,9 +235,10 @@ public final class ServerSync {
             return null;
         }
 
-        /** 앱 카드 인덱스(0=우리, 1=롯데, 2=하나)로 카드 찾기. 없으면 null */
+        /** 목록 순서(0부터 = 카드 순서)로 카드 찾기. 범위 밖이면 null */
         public CardState cardForIndex(int index) {
-            return card(keyForIndex(index));
+            if (index < 0 || index >= cards.size()) return null;
+            return cards.get(index);
         }
     }
 
@@ -212,6 +252,18 @@ public final class ServerSync {
         if ("invalid_card".equals(c)) return "카드 정보를 알 수 없어요";
         if ("invalid_action".equals(c)) return "요청 형식이 올바르지 않아요";
         if ("zero_amount".equals(c)) return "금액이 0이에요";
+        // v1.4 save_config 검증 오류
+        if ("cards_empty".equals(c)) return "카드가 적어도 1장은 있어야 해요";
+        if ("too_many_cards".equals(c)) return "카드는 최대 " + CardRules.MAX_CARDS + "장까지 넣을 수 있어요";
+        if ("invalid_card_key".equals(c)) return "카드 키가 올바르지 않아요";
+        if ("invalid_card_name".equals(c)) return "카드 이름이 올바르지 않아요";
+        if ("invalid_match".equals(c)) return "집계 키워드가 올바르지 않아요";
+        if ("match_not_in_name".equals(c)) return "집계 키워드는 카드 이름 안에 들어 있어야 해요";
+        if ("duplicate_key".equals(c)) return "카드 키가 중복돼요";
+        if ("duplicate_match".equals(c)) return "집계 키워드가 다른 카드와 겹쳐요";
+        if ("invalid_goal".equals(c)) return "목표 금액이 올바르지 않아요";
+        if ("invalid_config".equals(c)) return "카드 구성이 올바르지 않아요";
+        if ("config_not_supported".equals(c)) return "시트 Apps Script가 구버전이에요. v1.4용 Code.gs로 바꿔 주세요";
         return c;
     }
 
@@ -244,6 +296,10 @@ public final class ServerSync {
             throw new SyncException(explainError(asString(map.get("error"))));
         }
 
+        // v1.4 서버는 apiVersion 2·maxCards·카드별 match 를 더 보낸다. v1.0 서버는 없으므로 기본값(apiVersion 1)으로 읽는다.
+        Object apiValue = map.containsKey("apiVersion") ? map.get("apiVersion") : map.get("version");
+        int apiVersion = (int) Math.max(0L, asLong(apiValue, 1L));
+        int maxCards = (int) Math.max(0L, asLong(map.get("maxCards"), 0L));
         String month = trimmedString(asString(map.get("month")));
         String updatedAt = trimmedString(asString(map.get("updatedAt")));
         String transitionCard = trimmedString(asString(map.get("transitionCard")));
@@ -257,13 +313,14 @@ public final class ServerSync {
                 String key = trimmedString(asString(cardMap.get("key")));
                 if (key.isEmpty()) continue;
                 String name = trimmedString(asString(cardMap.get("name")));
+                String match = trimmedString(asString(cardMap.get("match")));
                 long used = asLong(cardMap.get("used"), 0L);
                 long goal = asLong(cardMap.get("goal"), 0L);
-                cards.add(new CardState(key, name, used, goal));
+                cards.add(new CardState(key, name, match, used, goal));
             }
         }
         if (cards.isEmpty()) throw new SyncException("서버 응답에 카드 정보가 없어요");
-        return new ServerState(month, updatedAt, transitionCard, cards);
+        return new ServerState(apiVersion, maxCards, month, updatedAt, transitionCard, cards);
     }
 
     private static String asString(Object value) {

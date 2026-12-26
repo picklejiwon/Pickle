@@ -18,27 +18,28 @@ import java.util.Locale;
 /**
  * 카드 실적 데이터 저장소.
  *
- * <p>SharedPreferences에 카드별 사용액/목표, 기준월, 데이터 출처, 구글 시트 CSV 주소,
- * 마지막 동기화 시각을 보관하고, CSV 파싱·금액 서식·퍼센트 계산 유틸을 함께 제공한다.</p>
+ * <p>SharedPreferences에 카드 목록(순서·키·이름·집계 키워드·목표·사용액), 기준월, 데이터 출처,
+ * 구글 시트 CSV 주소, 마지막 동기화 시각을 보관하고, CSV 파싱·금액 서식·퍼센트 계산 유틸을 함께 제공한다.</p>
  *
- * <p>처음 실행할 때는 임시 데이터(우리 180,000 / 롯데 400,000 / 하나 220,000,
- * 목표 300,000 / 400,000 / 500,000)가 기본값으로 보인다.</p>
- *
- * <p>v1.2: 위젯 스타일 키(widget_alpha, widget_theme)와 함께 달성 후 전환 카드 이름
- * (transition_card, 기본 "쿠팡와우카드")을 보관한다. 기존 키는 그대로라 v1.1 데이터가 유지된다.</p>
+ * <p><b>v1.4 — 동적 카드 목록(1~6장, 순서 유지):</b> 카드 데이터는 이제 {@code cards_v2} 키 하나에
+ * JSON 배열({@link CardItem#toJsonList})로 저장한다. 예전 v1.3.2의 고정 3장 키
+ * ({@code spent_0..2}, {@code target_0..2})는 {@code cards_v2}가 없을 때 딱 한 번만 읽어
+ * 우리·롯데·하나 3장으로 마이그레이션하고, 그 뒤로는 읽지 않는다(기존 키는 지우지 않아 되돌리기 안전).</p>
  *
  * <p>v1.3: Google Apps Script 웹앱 실시간 양방향 연동 — 웹앱 URL(server_url), 보안 토큰(server_token),
  * 마지막 동기화 시각(server_last_sync), 마지막 오류(server_last_error)를 함께 보관한다.
- * URL·토큰이 모두 있으면 서버 모드로 GET/POST 동기화를 하고, 비어 있으면 기존처럼 100% 로컬 모드다.</p>
+ * URL·토큰이 모두 있으면 서버 모드로 GET/POST 동기화를 하고, 비어 있으면 100% 로컬 모드다.</p>
  */
 public final class CardStore {
 
-    /** 카드 개수 (우리 · 롯데 · 하나) */
-    public static final int CARD_COUNT = 3;
-
     private static final String PREFS_NAME = "card_widget_prefs";
+
+    /** v1.4 동적 카드 목록 JSON (순서 = 추천 순서) */
+    private static final String KEY_CARDS_V2 = "cards_v2";
+    /** v1.3.2 이하 레거시 키 — 마이그레이션할 때만 읽는다 */
     private static final String KEY_SPENT = "spent_";
     private static final String KEY_TARGET = "target_";
+
     private static final String KEY_MONTH = "month";
     private static final String KEY_SOURCE = "source";
     private static final String KEY_CSV_URL = "csv_url";
@@ -67,10 +68,8 @@ public final class CardStore {
     /** Apps Script 실시간 서버와 동기화한 데이터 (v1.3) */
     public static final String SOURCE_SERVER = "server";
 
-    private static final String[] CARD_NAMES = {"우리카드", "롯데카드", "하나카드"};
-    private static final long[] DEFAULT_SPENT = {180000L, 400000L, 220000L};
-    private static final long[] DEFAULT_TARGET = {300000L, 400000L, 500000L};
-    private static final String DEFAULT_MONTH = "2026-12";
+    /** 기본 기준월 (v1.3.2와 같은 값) */
+    public static final String DEFAULT_MONTH = CardRules.DEFAULT_MONTH;
 
     private CardStore() {
     }
@@ -79,12 +78,104 @@ public final class CardStore {
         return context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
     }
 
-    // ---------------------------------------------------------------- 기본 정보
+    // ---------------------------------------------------------------- 카드 목록 (v1.4 동적)
 
-    public static String getName(int index) {
-        if (index < 0 || index >= CARD_COUNT) return "";
-        return CARD_NAMES[index];
+    /**
+     * 지금 저장된 카드 목록을 순서대로 돌려준다.
+     *
+     * <p>{@code cards_v2}가 없으면(예전 v1.3.2 사용자) 레거시 키 {@code spent_0..2}·{@code target_0..2}를
+     * 읽어 우리·롯데·하나 3장으로 한 번 마이그레이션해 저장하고 돌려준다. 기본값은 v1.3.2와 같다
+     * (사용액 180,000 / 400,000 / 220,000 · 목표 300,000 / 400,000 / 500,000).</p>
+     */
+    public static List<CardItem> getCards(Context context) {
+        SharedPreferences preferences = prefs(context);
+        List<CardItem> parsed = CardItem.parseList(preferences.getString(KEY_CARDS_V2, null));
+        if (!parsed.isEmpty()) {
+            return sanitize(parsed);
+        }
+        List<CardItem> migrated = migrateLegacy(preferences);
+        prefs(context).edit().putString(KEY_CARDS_V2, CardItem.toJsonList(migrated)).apply();
+        return migrated;
     }
+
+    /** 카드 목록 전체를 순서대로 저장한다. (검증은 호출 전에 {@link CardRules#validateCards}로) */
+    public static void saveCards(Context context, List<CardItem> cards) {
+        List<CardItem> clean = sanitize(cards);
+        prefs(context).edit().putString(KEY_CARDS_V2, CardItem.toJsonList(clean)).apply();
+    }
+
+    /** 공백·중복 키·범위를 정리한다. 비면 기본 3장으로 되돌린다. */
+    static List<CardItem> sanitize(List<CardItem> input) {
+        List<CardItem> result = new ArrayList<>();
+        if (input != null) {
+            for (CardItem card : input) {
+                if (card == null) continue;
+                if (card.key.isEmpty()) continue;
+                if (CardRules.indexOfKey(result, card.key) >= 0) continue;
+                String name = CardRules.normalizeName(card.name);
+                if (name.isEmpty()) name = card.key;
+                String match = CardRules.normalizeMatch(card.match);
+                if (match.isEmpty()) match = CardRules.matchFromName(name);
+                long goal = card.goal > 0L ? card.goal : 1L;
+                result.add(new CardItem(card.key, name, match, goal, Math.max(0L, card.spent)));
+                if (result.size() >= CardRules.MAX_CARDS) break;
+            }
+        }
+        if (result.isEmpty()) return CardRules.defaultCards();
+        return result;
+    }
+
+    /** v1.3.2 이하 사용자의 고정 3장 키를 카드 목록으로 옮긴다. */
+    private static List<CardItem> migrateLegacy(SharedPreferences preferences) {
+        List<CardItem> cards = new ArrayList<>();
+        for (int i = 0; i < CardRules.DEFAULT_KEYS.length; i++) {
+            long spent = Math.max(0L, preferences.getLong(KEY_SPENT + i, CardRules.DEFAULT_SPENTS[i]));
+            long goal = preferences.getLong(KEY_TARGET + i, CardRules.DEFAULT_GOALS[i]);
+            if (goal <= 0L) goal = CardRules.DEFAULT_GOALS[i];
+            cards.add(new CardItem(CardRules.DEFAULT_KEYS[i], CardRules.DEFAULT_NAMES[i],
+                    CardRules.DEFAULT_MATCHES[i], goal, spent));
+        }
+        return cards;
+    }
+
+    /** key 로 카드 하나 찾기. 없으면 null */
+    public static CardItem findCard(Context context, String key) {
+        List<CardItem> cards = getCards(context);
+        int index = CardRules.indexOfKey(cards, key);
+        return index < 0 ? null : cards.get(index);
+    }
+
+    // ---------------------------------------------------------------- 사용액 / 목표
+
+    /** 카드 한 장의 사용액을 절대값으로 저장하고 출처를 '직접 입력'으로 바꾼다. */
+    public static void setSpent(Context context, String key, long value) {
+        List<CardItem> cards = getCards(context);
+        int index = CardRules.indexOfKey(cards, key);
+        if (index < 0) return;
+        cards.set(index, cards.get(index).withSpent(Math.max(0L, value)));
+        SharedPreferences.Editor editor = prefs(context).edit();
+        editor.putString(KEY_CARDS_V2, CardItem.toJsonList(cards));
+        editor.putString(KEY_SOURCE, SOURCE_MANUAL);
+        editor.apply();
+    }
+
+    public static long getTotalSpent(List<CardItem> cards) {
+        long total = 0L;
+        if (cards != null) {
+            for (CardItem card : cards) total += Math.max(0L, card.spent);
+        }
+        return total;
+    }
+
+    public static long getTotalTarget(List<CardItem> cards) {
+        long total = 0L;
+        if (cards != null) {
+            for (CardItem card : cards) total += Math.max(0L, card.goal);
+        }
+        return total;
+    }
+
+    // ---------------------------------------------------------------- 기본 정보
 
     public static String getMonth(Context context) {
         String month = prefs(context).getString(KEY_MONTH, DEFAULT_MONTH);
@@ -96,7 +187,7 @@ public final class CardStore {
         return source == null ? SOURCE_TEMP : source;
     }
 
-    /** 위젯 헤더용 짧은 출처 표기: 임시 / 직접 / 시트 */
+    /** 위젯 헤더용 짧은 출처 표기: 임시 / 직접 / 시트 / 서버 */
     public static String sourceLabelShort(Context context) {
         String source = getSource(context);
         if (SOURCE_SERVER.equals(source)) return "서버";
@@ -105,49 +196,13 @@ public final class CardStore {
         return "임시";
     }
 
-    /** 앱 화면용 출처 표기: 임시 데이터 / 직접 입력 / 구글 시트 */
+    /** 앱 화면용 출처 표기: 임시 데이터 / 직접 입력 / 구글 시트 / 실시간 서버 */
     public static String sourceLabelLong(Context context) {
         String source = getSource(context);
         if (SOURCE_SERVER.equals(source)) return "실시간 서버";
         if (SOURCE_SHEET.equals(source)) return "구글 시트";
         if (SOURCE_MANUAL.equals(source)) return "직접 입력";
         return "임시 데이터";
-    }
-
-    // ---------------------------------------------------------------- 사용액 / 목표
-
-    public static long getSpent(Context context, int index) {
-        long value = prefs(context).getLong(KEY_SPENT + index, DEFAULT_SPENT[index]);
-        return Math.max(0L, value);
-    }
-
-    /** 사용액을 절대값으로 저장하고 출처를 '직접 입력'으로 바꾼다. */
-    public static void setSpent(Context context, int index, long value) {
-        SharedPreferences.Editor editor = prefs(context).edit();
-        editor.putLong(KEY_SPENT + index, Math.max(0L, value));
-        editor.putString(KEY_SOURCE, SOURCE_MANUAL);
-        editor.apply();
-    }
-
-    public static long getTarget(Context context, int index) {
-        long value = prefs(context).getLong(KEY_TARGET + index, DEFAULT_TARGET[index]);
-        return value > 0L ? value : DEFAULT_TARGET[index];
-    }
-
-    public static long getTotalSpent(Context context) {
-        long total = 0L;
-        for (int i = 0; i < CARD_COUNT; i++) {
-            total += getSpent(context, i);
-        }
-        return total;
-    }
-
-    public static long getTotalTarget(Context context) {
-        long total = 0L;
-        for (int i = 0; i < CARD_COUNT; i++) {
-            total += getTarget(context, i);
-        }
-        return total;
     }
 
     // ---------------------------------------------------------------- 위젯 스타일 (v1.1)
@@ -177,7 +232,7 @@ public final class CardStore {
     // ---------------------------------------------------------------- 달성 후 전환 카드 (v1.2)
 
     /**
-     * 우리 · 롯데 · 하나 3장을 모두 달성했을 때 안내할 전환 카드 이름.
+     * 모든 카드를 달성했을 때 안내할 전환 카드 이름.
      * 기본값은 {@link CardPlan#DEFAULT_TRANSITION_NAME} ("쿠팡와우카드").
      */
     public static String getTransitionCard(Context context) {
@@ -191,7 +246,7 @@ public final class CardStore {
         prefs(context).edit().putString(KEY_TRANSITION_CARD, clean).apply();
     }
 
-    // ---------------------------------------------------------------- Apps Script 실시간 서버 (v1.3)
+    // ---------------------------------------------------------------- Apps Script 실시간 서버 (v1.3 → v1.4)
 
     public static String getServerUrl(Context context) {
         String url = prefs(context).getString(KEY_SERVER_URL, "");
@@ -240,29 +295,42 @@ public final class CardStore {
     /**
      * 서버 상태 JSON을 해석한 결과를 로컬 저장소에 반영한다. (성공한 동기화에만 호출)
      *
-     * <p>카드별 사용액(used)은 항상 덮어쓰고, 목표(goal)는 0보다 클 때만 덮어쓴다.
-     * 기준월도 받은 값으로 바꾼다. 전환 카드 이름은 서버가 고정값을 돌려주므로
-     * 사용자가 앱에서 정한 로컬 값(transition_card)을 덮어쓰지 않는다.</p>
+     * <p>v1.4: 서버가 내려준 동적 카드 목록(순서·키·이름·집계 키워드·목표)과 사용액(used)으로
+     * 로컬 카드 목록을 통째로 맞춘다. 서버 응답에 match 가 없으면(구 v1.0 서버) 로컬에 같은 키가
+     * 있을 때 그 match 를 유지하고, 없으면 이름에서 자동으로 만든다. goal 이 0 이하이면 로컬 값·기본값을 쓴다.
+     * 전환 카드 이름은 서버 값을 쓴다(빈 값이면 로컬 유지).</p>
      *
      * @return 반영한 카드 개수
      */
     public static int applyServerState(Context context, ServerSync.ServerState state) {
         if (state == null) return 0;
-        SharedPreferences.Editor editor = prefs(context).edit();
-        int count = 0;
-        for (int i = 0; i < CARD_COUNT; i++) {
-            ServerSync.CardState card = state.cardForIndex(i);
-            if (card == null) continue;
-            editor.putLong(KEY_SPENT + i, Math.max(0L, card.used));
-            if (card.goal > 0L) editor.putLong(KEY_TARGET + i, card.goal);
-            count++;
+        List<CardItem> current = getCards(context);
+        List<CardItem> next = new ArrayList<>();
+        for (ServerSync.CardState card : state.cards) {
+            if (card.key.isEmpty()) continue;
+            int existingIndex = CardRules.indexOfKey(current, card.key);
+            CardItem existing = existingIndex >= 0 ? current.get(existingIndex) : null;
+            String name = card.name.isEmpty() ? (existing != null ? existing.name : card.key) : card.name;
+            String match = card.match.isEmpty()
+                    ? (existing != null ? existing.match : CardRules.matchFromName(name))
+                    : card.match;
+            long goal = card.goal > 0L ? card.goal : (existing != null ? existing.goal : 100000L);
+            next.add(new CardItem(card.key, name, match, goal, card.used));
+            if (next.size() >= CardRules.MAX_CARDS) break;
         }
+        if (next.isEmpty()) return 0;
+
+        SharedPreferences.Editor editor = prefs(context).edit();
+        editor.putString(KEY_CARDS_V2, CardItem.toJsonList(next));
         if (!state.month.isEmpty()) editor.putString(KEY_MONTH, state.month);
+        if (!state.transitionCard.isEmpty()) {
+            editor.putString(KEY_TRANSITION_CARD, CardPlan.normalizeTransitionName(state.transitionCard));
+        }
         editor.putString(KEY_SOURCE, SOURCE_SERVER);
         editor.putLong(KEY_SERVER_LAST_SYNC, System.currentTimeMillis());
         editor.putString(KEY_SERVER_LAST_ERROR, "");
         editor.apply();
-        return count;
+        return next.size();
     }
 
     // ---------------------------------------------------------------- CSV 주소 / 동기화
@@ -283,10 +351,11 @@ public final class CardStore {
 
     // ---------------------------------------------------------------- 초기화
 
-    /** 모든 값을 처음의 임시 데이터로 되돌린다. (CSV 주소는 유지) */
+    /** 모든 값을 처음의 임시 데이터(우리·롯데·하나 3장)로 되돌린다. (CSV 주소는 유지) */
     public static void resetToTemp(Context context) {
         SharedPreferences.Editor editor = prefs(context).edit();
-        for (int i = 0; i < CARD_COUNT; i++) {
+        editor.putString(KEY_CARDS_V2, CardItem.toJsonList(CardRules.defaultCards()));
+        for (int i = 0; i < CardRules.DEFAULT_KEYS.length; i++) {
             editor.remove(KEY_SPENT + i);
             editor.remove(KEY_TARGET + i);
         }
@@ -296,12 +365,13 @@ public final class CardStore {
         editor.apply();
     }
 
-    /** 이번 달 사용액을 모두 0으로 만들고 기준월을 현재 달로 바꾼다. (목표는 유지) */
+    /** 이번 달 사용액을 모든 카드 0으로 만들고 기준월을 현재 달로 바꾼다. (카드 구성·목표는 유지) */
     public static void resetMonth(Context context) {
+        List<CardItem> cards = getCards(context);
+        List<CardItem> zeroed = new ArrayList<>();
+        for (CardItem card : cards) zeroed.add(card.withSpent(0L));
         SharedPreferences.Editor editor = prefs(context).edit();
-        for (int i = 0; i < CARD_COUNT; i++) {
-            editor.putLong(KEY_SPENT + i, 0L);
-        }
+        editor.putString(KEY_CARDS_V2, CardItem.toJsonList(zeroed));
         editor.putString(KEY_MONTH, currentMonth());
         editor.putString(KEY_SOURCE, SOURCE_MANUAL);
         editor.apply();
@@ -366,20 +436,19 @@ public final class CardStore {
     }
 
     /**
-     * 구글 시트 CSV 텍스트를 해석해 사용액·목표·기준월을 저장한다.
+     * 구글 시트 CSV 텍스트를 해석해 사용액·목표·기준월을 저장한다. (v1.4: 동적 카드 목록 기준)
      *
      * <p>기대 형식(첫 줄은 헤더라면 자동으로 무시됨):</p>
      * <pre>
      * 카드,사용액,목표,남은금액
      * 우리카드,180000,300000,120000
-     * 롯데카드,400000,400000,0
-     * 하나카드,220000,500000,280000
+     * ...
      * 합계,800000,1200000,400000
      * 기준월,2026-12,,
      * </pre>
      *
-     * <p>'우리' '롯데' '하나' 키워드가 들어간 행의 2번째 칸을 사용액, 3번째 칸을 목표로 읽는다.
-     * 카드 이름은 끝자리 등이 붙어도 키워드만 맞으면 인식한다.</p>
+     * <p>첫 칸 라벨에 카드의 집계 키워드(match)나 이름이 들어간 행의 2번째 칸을 사용액,
+     * 3번째 칸을 목표로 읽는다.</p>
      */
     public static CsvResult applyCsv(Context context, String csv) {
         if (csv == null) throw new IllegalArgumentException("CSV 내용이 비어 있어요.");
@@ -391,17 +460,27 @@ public final class CardStore {
             throw new IllegalArgumentException("시트가 비공개인 것 같아요. 공유 설정이나 '웹에 게시' CSV 주소를 확인해 주세요.");
         }
 
+        List<CardItem> cards = getCards(context);
         List<String[]> rows = parseCsv(trimmed);
-        long[] spent = {-1L, -1L, -1L};
-        long[] target = {-1L, -1L, -1L};
+        long[] spent = new long[cards.size()];
+        long[] target = new long[cards.size()];
+        for (int i = 0; i < cards.size(); i++) {
+            spent[i] = -1L;
+            target[i] = -1L;
+        }
         String month = null;
 
         for (String[] fields : rows) {
             if (fields == null || fields.length < 2) continue;
             String label = stripBom(fields[0]).trim();
-            if (label.isEmpty()) continue;
+            if (label.isEmpty() || label.equals("카드") || label.contains("합계")) continue;
 
-            int index = matchCard(label);
+            if (label.contains("기준월") || label.equals("월")) {
+                String m = stripBom(fields[1]).trim();
+                if (!m.isEmpty()) month = m;
+                continue;
+            }
+            int index = matchCard(cards, label);
             if (index >= 0) {
                 long spentValue = parseAmount(fields[1]);
                 if (spentValue >= 0L) spent[index] = spentValue;
@@ -409,25 +488,26 @@ public final class CardStore {
                     long targetValue = parseAmount(fields[2]);
                     if (targetValue > 0L) target[index] = targetValue;
                 }
-            } else if (label.contains("기준월") || label.equals("월")) {
-                String m = stripBom(fields[1]).trim();
-                if (!m.isEmpty()) month = m;
             }
         }
 
         int count = 0;
-        for (int i = 0; i < CARD_COUNT; i++) {
-            if (spent[i] >= 0L) count++;
+        List<CardItem> updated = new ArrayList<>();
+        for (int i = 0; i < cards.size(); i++) {
+            CardItem card = cards.get(i);
+            if (spent[i] >= 0L) {
+                count++;
+                card = card.withSpent(spent[i]);
+            }
+            if (target[i] > 0L) card = card.withGoal(target[i]);
+            updated.add(card);
         }
         if (count == 0) {
-            throw new IllegalArgumentException("시트에서 카드 행(우리·롯데·하나)을 찾지 못했어요. '위젯' 탭의 CSV 주소인지 확인해 주세요.");
+            throw new IllegalArgumentException("시트에서 카드 행을 찾지 못했어요. '위젯' 탭의 CSV 주소인지 확인해 주세요.");
         }
 
         SharedPreferences.Editor editor = prefs(context).edit();
-        for (int i = 0; i < CARD_COUNT; i++) {
-            if (spent[i] >= 0L) editor.putLong(KEY_SPENT + i, spent[i]);
-            if (target[i] > 0L) editor.putLong(KEY_TARGET + i, target[i]);
-        }
+        editor.putString(KEY_CARDS_V2, CardItem.toJsonList(updated));
         if (month != null) editor.putString(KEY_MONTH, month);
         editor.putString(KEY_SOURCE, SOURCE_SHEET);
         editor.putLong(KEY_LAST_SYNC, System.currentTimeMillis());
@@ -436,11 +516,16 @@ public final class CardStore {
         return new CsvResult(count, month != null ? month : getMonth(context));
     }
 
-    private static int matchCard(String label) {
-        if (label.contains("합계")) return -1;
-        if (label.contains("우리")) return 0;
-        if (label.contains("롯데")) return 1;
-        if (label.contains("하나")) return 2;
+    /** CSV 라벨에서 카드를 찾는다. 집계 키워드(match) 우선, 없으면 이름으로. */
+    private static int matchCard(List<CardItem> cards, String label) {
+        for (int i = 0; i < cards.size(); i++) {
+            CardItem card = cards.get(i);
+            if (!card.match.isEmpty() && label.contains(card.match)) return i;
+        }
+        for (int i = 0; i < cards.size(); i++) {
+            CardItem card = cards.get(i);
+            if (!card.name.isEmpty() && label.contains(card.name)) return i;
+        }
         return -1;
     }
 
@@ -519,7 +604,7 @@ public final class CardStore {
     }
 
     /**
-     * POST {webAppUrl} (application/json) — add/set 요청을 보내고 최신 상태 JSON을 돌려받는다.
+     * POST {webAppUrl} (application/json) — add/set/save_config 요청을 보내고 최신 상태 JSON을 돌려받는다.
      *
      * <p>Google Apps Script는 POST에 HTTP 302 리다이렉트를 돌려주고, 그 목적지에 GET으로 다시 요청해야
      * 결과 JSON 본문을 준다. 그래서 리다이렉트를 직접 따라가며 301/302/303은 GET으로 전환하고,
