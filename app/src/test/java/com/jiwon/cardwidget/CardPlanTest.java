@@ -175,8 +175,44 @@ public class CardPlanTest {
         assertEquals("6.5", CardPlan.manNumber(65000L));
         assertEquals("1", CardPlan.manNumber(10000L));
         assertEquals("0.5", CardPlan.manNumber(5000L));
-        assertEquals("12.3", CardPlan.manNumber(123456L)); // 만 원 미만 절사
+        assertEquals("12.3", CardPlan.manNumber(123456L)); // 만 원 미만 반올림 (12.3456만 → 12.3)
         assertEquals("0", CardPlan.manNumber(-100L));        // 음수는 0으로 처리
+    }
+
+    // v1.3.1 — 만 원 단위 소수 첫째 자리 반올림 (17.3만)
+
+    @Test
+    public void manNumber_v131_roundsToTenthOfTenThousand() {
+        assertEquals("17.3", CardPlan.manNumber(173000L));
+        assertEquals("18", CardPlan.manNumber(180000L));    // 정확히 1만 원 배수 → .0 생략
+        assertEquals("12.7", CardPlan.manNumber(127000L));
+        assertEquals("18.6", CardPlan.manNumber(185500L));  // 18.55만 → 반올림 18.6
+        assertEquals("17.4", CardPlan.manNumber(173500L));  // 17.35만 → 반올림 17.4
+        assertEquals("17.3", CardPlan.manNumber(172500L));  // 17.25만 → 반올림 17.3
+        assertEquals("18", CardPlan.manNumber(179600L));    // 17.96만 → 반올림 18 (.0 생략)
+        assertEquals("0.5", CardPlan.manNumber(5000L));
+        assertEquals("0", CardPlan.manNumber(0L));
+        assertEquals("0", CardPlan.manNumber(400L));        // 0.04만 → 0.0 → "0"
+    }
+
+    @Test
+    public void v131_phrases_useRoundedManWon() {
+        long[] spent = {173000L, 400000L, 220000L};
+
+        assertEquals("12.7만 원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
+        assertEquals("12.7만 남음", CardPlan.miniRemainText(spent, TARGETS));
+        assertEquals("17.3/30만", CardPlan.miniAmountText(173000L, 300000L));
+        assertEquals("17.3 / 30만", CardPlan.rowAmountText(173000L, 300000L));
+        assertEquals("12.7만 원 더 쓰면 달성", CardPlan.remainPhrase(127000L));
+    }
+
+    @Test
+    public void v131_underTenThousandRemainStaysWonUnit() {
+        long[] spent = {295000L, 400000L, 220000L}; // 남은 금액 5,000원 (< 1만 원)
+
+        assertEquals("5,000원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
+        assertEquals("5,000원 남음", CardPlan.miniRemainText(spent, TARGETS));
+        assertEquals("29.5/30만", CardPlan.miniAmountText(295000L, 300000L)); // 목록 사용액은 소수 첫째 자리 표시
     }
 
     @Test

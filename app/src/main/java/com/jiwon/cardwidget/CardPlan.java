@@ -107,7 +107,10 @@ public final class CardPlan {
         return remainPhrase(Math.max(0L, target[index] - spent[index]));
     }
 
-    /** "30만 원 더 쓰면 달성" — 1만 원 미만은 "5,000원 더 쓰면 달성"처럼 원 단위로 표시 */
+    /**
+     * "30만 원 더 쓰면 달성" · "12.7만 원 더 쓰면 달성" — 1만 원 이상은 만 원 단위 소수 첫째 자리(반올림),
+     * 1만 원 미만은 "5,000원 더 쓰면 달성"처럼 원 단위로 표시
+     */
     public static String remainPhrase(long remainWon) {
         long remain = Math.max(0L, remainWon);
         if (remain < 10000L) {
@@ -124,8 +127,8 @@ public final class CardPlan {
     }
 
     /**
-     * 2×2 미니 위젯 상단 우측 문구: "12만 남음" / 전부 달성 시 "전부 달성".
-     * 1만 원 미만은 "5,000원 남음"처럼 원 단위로 표시한다.
+     * 2×2 미니 위젯 상단 우측 문구: "12.7만 남음" / 전부 달성 시 "전부 달성".
+     * 1만 원 이상은 만 원 단위 소수 첫째 자리(반올림), 1만 원 미만은 "5,000원 남음"처럼 원 단위로 표시한다.
      */
     public static String miniRemainText(long[] spent, long[] target) {
         int index = firstUnmetIndex(spent, target);
@@ -137,7 +140,7 @@ public final class CardPlan {
         return manNumber(remain) + "만 남음";
     }
 
-    /** 2×2 미니 위젯 각 줄의 금액: "18/30만" · "0/30만" · "30/30만" */
+    /** 2×2 미니 위젯 각 줄의 금액: "18/30만" · "17.3/30만" · "0/30만" · "30/30만" */
     public static String miniAmountText(long spent, long target) {
         return manNumber(spent) + "/" + manNumber(target) + "만";
     }
@@ -193,7 +196,7 @@ public final class CardPlan {
         return String.format(Locale.KOREA, "%d. %s", index + 1, cardName);
     }
 
-    /** 줄 금액: "18 / 30만" */
+    /** 줄 금액: "18 / 30만" · "17.3 / 30만" */
     public static String rowAmountText(long spent, long target) {
         return manNumber(spent) + " / " + manNumber(target) + "만";
     }
@@ -234,16 +237,18 @@ public final class CardPlan {
     }
 
     /**
-     * 만 원 단위 숫자 (소수 한 자리, 만 원 미만 절사).
-     * 180000 → "18" · 125000 → "12.5" · 0 → "0" · 65000 → "6.5"
+     * 만 원 단위 숫자 (소수 첫째 자리 반올림, 정확히 1만 원 배수면 소수점 생략).
+     * 173000 → "17.3" · 127000 → "12.7" · 185500 → "18.6" · 180000 → "18" · 5000 → "0.5" · 0 → "0"
      */
     public static String manNumber(long won) {
         if (won <= 0L) return "0";
-        long tenths = won / 1000L;   // 0.1만 = 1,000원
-        if (tenths % 10L == 0L) {
-            return String.valueOf(tenths / 10L);
+        long tenths = (won + 500L) / 1000L;   // 0.1만 = 1,000원 단위로 반올림
+        long whole = tenths / 10L;
+        long frac = tenths % 10L;
+        if (frac == 0L) {
+            return String.valueOf(whole);
         }
-        return String.format(Locale.KOREA, "%.1f", tenths / 10.0);
+        return whole + "." + frac;
     }
 
     /** 전환 카드 이름 정리: 비어 있으면 기본값, 너무 길면 자른다 */

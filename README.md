@@ -249,3 +249,16 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
 - `versionCode 4` · `versionName "1.3"` · 같은 `applicationId "com.jiwon.cardwidget"` · 같은 debug 서명 키 → v1.2 위에 덮어 설치하면 저장 데이터·위젯 배치 유지.
 - 권한 변경 없음(`android.permission.INTERNET`만), 새 컴포넌트(리시버 등) 추가 없음 — `AndroidManifest.xml`은 v1.2와 동일.
 - 하단 버전 표시 `v1.3 (build 4)`, `업데이트 확인`, 투명도/테마, `달성 후 전환 카드`, 구글 시트 CSV 연동 등 기존 기능 모두 유지.
+
+## 12. v1.3.1 변경 사항 — 만 원 단위 소수 첫째 자리 표시 (`17.3만`)
+
+- `CardPlan.manNumber()`를 **0.1만(1,000원) 단위 반올림**으로 변경했습니다. 위젯·앱에서 만 원 단위로 금액을 표시하는 모든 곳(`heroSubText` · `miniRemainText` · `miniAmountText` · `rowAmountText`)이 이 헬퍼를 쓰므로 함께 반영됩니다.
+  - 정확히 1만 원 배수: `180,000` → `18` · `300,000` → `30` · `0` → `0` (`.0` 생략)
+  - 천 원 단위 포함: `173,000` → `17.3` · `127,000` → `12.7` · `185,500` → `18.6` → 예) `17.3 / 30만`, `12.7만 원 더 쓰면 달성`, `12.7만 남음`
+  - 1만 원 미만 **잔여 금액**(더 쓰면 달성 / 남음)은 기존처럼 원 단위 표시: `5,000원 더 쓰면 달성`, `5,000원 남음` (목록의 사용액이 5,000원이면 `0.5 / 30만`)
+- `CardPlanTest`에 `173,000 → 17.3` · `180,000 → 18` · `127,000 → 12.7` · `5,000 → 0.5` · `0 → 0` 및 문구 케이스 테스트를 추가했습니다.
+
+### 버전 · 호환
+- `versionCode 5` · `versionName "1.3.1"` · 같은 `applicationId "com.jiwon.cardwidget"` · 같은 debug 서명 키 → v1.3 위에 덮어 설치하면 저장 데이터·위젯 배치 유지.
+- 권한 변경 없음(`android.permission.INTERNET`만), `AndroidManifest.xml` 무변경.
+- 하단 버전 표시 `v1.3.1 (build 5)`.
