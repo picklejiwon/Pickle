@@ -36,6 +36,15 @@ public final class CardStore {
     private static final String KEY_SOURCE = "source";
     private static final String KEY_CSV_URL = "csv_url";
     private static final String KEY_LAST_SYNC = "last_sync";
+    private static final String KEY_WIDGET_ALPHA = "widget_alpha";
+    private static final String KEY_WIDGET_THEME = "widget_theme";
+
+    /** 위젯 배경 투명도 기본값 (0~100, 55 = 적당히 배경화면이 비치는 반투명 글래스) */
+    public static final int DEFAULT_WIDGET_ALPHA = 55;
+    /** 위젯 테마: 어두운 배경화면용 다크 글래스 (기본값) */
+    public static final String THEME_DARK = "dark";
+    /** 위젯 테마: 밝은 배경화면용 라이트 글래스 */
+    public static final String THEME_LIGHT = "light";
 
     /** 기본(임시) 데이터 */
     public static final String SOURCE_TEMP = "temp";
@@ -123,6 +132,30 @@ public final class CardStore {
             total += getTarget(context, i);
         }
         return total;
+    }
+
+    // ---------------------------------------------------------------- 위젯 스타일 (v1.1)
+
+    /** 위젯 배경 투명도 (0 = 완전 투명, 100 = 불투명에 가까운 진한 글래스) */
+    public static int getWidgetAlpha(Context context) {
+        int value = prefs(context).getInt(KEY_WIDGET_ALPHA, DEFAULT_WIDGET_ALPHA);
+        return Math.max(0, Math.min(100, value));
+    }
+
+    public static void setWidgetAlpha(Context context, int alpha) {
+        int clamped = Math.max(0, Math.min(100, alpha));
+        prefs(context).edit().putInt(KEY_WIDGET_ALPHA, clamped).apply();
+    }
+
+    /** 위젯 테마 — "dark" 또는 "light" (그 밖의 값은 기본값 dark 로 읽는다) */
+    public static String getWidgetTheme(Context context) {
+        String theme = prefs(context).getString(KEY_WIDGET_THEME, THEME_DARK);
+        return THEME_LIGHT.equals(theme) ? THEME_LIGHT : THEME_DARK;
+    }
+
+    public static void setWidgetTheme(Context context, String theme) {
+        String value = THEME_LIGHT.equals(theme) ? THEME_LIGHT : THEME_DARK;
+        prefs(context).edit().putString(KEY_WIDGET_THEME, value).apply();
     }
 
     // ---------------------------------------------------------------- CSV 주소 / 동기화
@@ -358,6 +391,24 @@ public final class CardStore {
      * 이 메서드는 네트워크를 쓰므로 반드시 백그라운드 스레드에서 호출해야 한다.
      */
     public static String fetchUrl(String urlStr) throws IOException {
+        return fetchUrl(urlStr, "text/csv, text/plain, */*");
+    }
+
+    /** HTTP 상태 코드를 함께 전달하는 예외 (예: 404 = 아직 릴리스 없음) */
+    public static final class HttpStatusException extends IOException {
+        public final int code;
+
+        HttpStatusException(int code, String message) {
+            super(message);
+            this.code = code;
+        }
+    }
+
+    /**
+     * https URL에서 텍스트를 내려받는다. (Accept 헤더 지정 버전 — GitHub API 등)
+     * 리다이렉트는 최대 5번 따라간다. 반드시 백그라운드 스레드에서 호출해야 한다.
+     */
+    public static String fetchUrl(String urlStr, String accept) throws IOException {
         String current = urlStr;
         for (int hop = 0; hop < 6; hop++) {
             URL url = new URL(current);
@@ -370,8 +421,8 @@ public final class CardStore {
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(15000);
                 conn.setInstanceFollowRedirects(false);
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) CardWidget/1.0");
-                conn.setRequestProperty("Accept", "text/csv, text/plain, */*");
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) CardWidget/" + BuildConfig.VERSION_NAME);
+                conn.setRequestProperty("Accept", accept);
 
                 int code = conn.getResponseCode();
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
@@ -389,7 +440,7 @@ public final class CardStore {
                     } else if (code == 404) {
                         extra = " · 주소가 맞는지 확인해 주세요.";
                     }
-                    throw new IOException("HTTP " + code + extra);
+                    throw new HttpStatusException(code, "HTTP " + code + extra);
                 }
 
                 InputStream in = conn.getInputStream();

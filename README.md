@@ -154,3 +154,16 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
 | compileSdk / targetSdk / minSdk | 34 / 34 / 26 |
 | 외부 의존성 | 없음 (AndroidX·Google Play Services 미사용) |
 | 권한 | `INTERNET` (구글 시트 CSV 불러오기용) |
+
+## 9. v1.1 변경 사항 — 투명 글래스 스타일 · 스타일 설정 · 업데이트 확인
+
+- **반투명 글래스 위젯** (세로 리스트형):
+  - 둥근 24dp 배경은 루트 `FrameLayout` 맨 뒤 `ImageView(widget_bg)`가 담당하고, 투명도는 `setImageAlpha(0~255)`로 조절합니다. (벡터 도형이라 리사이즈해도 모서리가 깨지지 않음)
+  - 카드 3행: 카드명 13sp bold · `사용액 / 목표` 11.5sp · 반투명 알약 상태 뱃지(남은 금액 앰버 / 달성 에메랄드) · **7dp 캡슐형 게이지 바**(우리 `#60A5FA` · 롯데 `#A78BFA` · 하나 `#C084FC`, 달성 시 `#34D399`).
+  - 합계 행: 1dp 구분선 + `합계` · 금액 · 상태 뱃지 + **8dp 화이트 게이지 바**(달성 시 에메랄드).
+- **앱의 `위젯 스타일` 섹션** — 누르면 즉시 `SharedPreferences`에 저장되고 홈화면 위젯이 바로 다시 그려집니다.
+  - 테마: `다크 글래스`(기본, 화이트 글자) / `라이트 글래스`(다크 글자)
+  - 투명도 프리셋: `완전 투명(0%)` / `은은(35%)` / `기본(55%)` / `진하게(80%)`
+  - 저장 키: `widget_alpha`(int 0~100, 기본 55), `widget_theme`(`"dark"`/`"light"`, 기본 `"dark"`)
+- **버전 표시 · 업데이트 확인**: 앱 하단에 `v1.1 (build 2)` 표시, `업데이트 확인` 버튼은 GitHub Releases API(`https://api.github.com/repos/picklejiwon/Pickle/releases/latest`)를 확인해 더 높은 버전이 있으면 안내 대화상자를 띄우고 `Intent.ACTION_VIEW`로 브라우저에서 릴리스 페이지를 엽니다. 릴리스가 없으면 `최신 버전이에요 (v1.1)` 토스트로 끝납니다. **추가 권한 없음 — `INTERNET`만 그대로 사용.**
+- **버전**: `versionCode 2` · `versionName "1.1"` · 같은 `applicationId "com.jiwon.cardwidget"` · 같은 debug 서명 키 → v1.0 위에 그대로 덮어 설치하면 저장 데이터·위젯 배치가 유지됩니다.

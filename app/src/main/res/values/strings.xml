@@ -36,4 +36,20 @@
     <string name="reset_temp">임시 데이터로 되돌리기</string>
     <string name="reset_cancel">취소</string>
     <string name="footer_note">위젯을 탭하면 이 화면이 열립니다. 저장하면 홈화면 위젯이 바로 갱신됩니다.</string>
+
+    <!-- 위젯 스타일 (v1.1) -->
+    <string name="style_title">위젯 스타일</string>
+    <string name="style_desc">홈화면 위젯 배경의 테마와 투명도를 바꿉니다. 누르는 즉시 위젯에 적용됩니다.</string>
+    <string name="style_theme_dark">다크 글래스</string>
+    <string name="style_theme_light">라이트 글래스</string>
+    <string name="style_alpha_0">완전 투명\n0%</string>
+    <string name="style_alpha_35">은은\n35%</string>
+    <string name="style_alpha_55">기본\n55%</string>
+    <string name="style_alpha_80">진하게\n80%</string>
+    <string name="style_summary_fmt">%1$s · 투명도 %2$d%%</string>
+
+    <!-- 버전 · 업데이트 확인 (v1.1) -->
+    <string name="version_fmt">v%1$s (build %2$d)</string>
+    <string name="update_check">업데이트 확인</string>
+    <string name="update_checking">확인 중…</string>
 </resources>

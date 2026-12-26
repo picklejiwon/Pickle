@@ -3,6 +3,8 @@ package com.jiwon.cardwidget;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.View;
@@ -14,11 +16,15 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 메인 화면 — 카드 3장의 사용액을 편집하고 홈화면 위젯을 즉시 갱신한다.
@@ -27,6 +33,8 @@ import java.util.Locale;
  *   <li>카드별 +1만 / +3만 / +5만 / +10만 버튼, 직접 입력 후 저장</li>
  *   <li>구글 시트 CSV 주소를 넣어 사용액·목표를 불러오기 (선택)</li>
  *   <li>이번 달 0으로 초기화 / 임시 데이터로 되돌리기</li>
+ *   <li>위젯 스타일(다크/라이트 글래스 테마, 투명도 프리셋) 즉시 적용 (v1.1)</li>
+ *   <li>현재 버전 표시 · 업데이트 확인(GitHub Releases) (v1.1)</li>
  * </ul>
  */
 public class MainActivity extends Activity {
@@ -34,7 +42,18 @@ public class MainActivity extends Activity {
     /** +버튼이 더하는 금액 (원) */
     private static final long[] QUICK_ADD = {10000L, 30000L, 50000L, 100000L};
 
+    /** 위젯 투명도 프리셋 (%) — 버튼 순서와 같다 */
+    private static final int[] ALPHA_PRESETS = {0, 35, 55, 80};
+
+    /** 업데이트 확인 — 공개 저장소의 최신 릴리스 (추가 권한 없이 HTTPS GET + 브라우저 열기만 사용) */
+    private static final String RELEASES_LATEST_API =
+            "https://api.github.com/repos/picklejiwon/Pickle/releases/latest";
+    private static final String RELEASES_LATEST_PAGE =
+            "https://github.com/picklejiwon/Pickle/releases/latest";
+    private static final String GITHUB_ACCEPT = "application/vnd.github+json";
+
     private final List<CardUi> cardUis = new ArrayList<>();
+    private final List<TextView> alphaButtons = new ArrayList<>();
 
     private TextView metaText;
     private TextView totalPill;
@@ -45,6 +64,12 @@ public class MainActivity extends Activity {
     private EditText sheetUrl;
     private TextView btnSheetLoad;
     private TextView sheetStatus;
+
+    private TextView styleSummary;
+    private TextView themeDarkBtn;
+    private TextView themeLightBtn;
+    private TextView btnUpdate;
+    private boolean updateChecking = false;
 
     // ---------------------------------------------------------------- 카드 1장 UI 묶음
 
@@ -147,6 +172,26 @@ public class MainActivity extends Activity {
         btnSheetLoad = findViewById(R.id.btn_sheet_load);
         sheetStatus = findViewById(R.id.sheet_status);
 
+        // 위젯 스타일 (v1.1)
+        styleSummary = findViewById(R.id.style_summary);
+        themeDarkBtn = findViewById(R.id.style_theme_dark);
+        themeLightBtn = findViewById(R.id.style_theme_light);
+        int[] alphaIds = {R.id.style_alpha_0, R.id.style_alpha_35, R.id.style_alpha_55, R.id.style_alpha_80};
+        for (int i = 0; i < alphaIds.length; i++) {
+            final int preset = ALPHA_PRESETS[i];
+            TextView btn = findViewById(alphaIds[i]);
+            btn.setOnClickListener(v -> applyWidgetAlpha(preset));
+            alphaButtons.add(btn);
+        }
+        themeDarkBtn.setOnClickListener(v -> applyWidgetTheme(CardStore.THEME_DARK));
+        themeLightBtn.setOnClickListener(v -> applyWidgetTheme(CardStore.THEME_LIGHT));
+
+        // 버전 · 업데이트 확인 (v1.1)
+        btnUpdate = findViewById(R.id.btn_update);
+        btnUpdate.setOnClickListener(v -> checkUpdate());
+        TextView versionText = findViewById(R.id.version_text);
+        versionText.setText(getString(R.string.version_fmt, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE));
+
         LinearLayout container = findViewById(R.id.card_container);
         for (int i = 0; i < CardStore.CARD_COUNT; i++) {
             View item = getLayoutInflater().inflate(R.layout.item_card_editor, container, false);
@@ -203,6 +248,7 @@ public class MainActivity extends Activity {
             ui.bind();
         }
         sheetStatus.setText(buildSheetStatus());
+        bindStyle();
     }
 
     /** 어느 한 곳이 바뀌면 화면·위젯을 함께 갱신하고 토스트를 띄운다. */
@@ -278,6 +324,176 @@ public class MainActivity extends Activity {
                 afterChange("시트에서 " + finalResult.cards + "개 카드 불러왔어요 (" + finalResult.month + ")");
             });
         }, "sheet-load").start();
+    }
+
+    // ---------------------------------------------------------------- 위젯 스타일 (v1.1)
+
+    /** 테마 칩·투명도 프리셋·현재 설정 요약을 화면에 반영한다. */
+    private void bindStyle() {
+        boolean dark = !CardStore.THEME_LIGHT.equals(CardStore.getWidgetTheme(this));
+        int alpha = CardStore.getWidgetAlpha(this);
+        styleSummary.setText(getString(R.string.style_summary_fmt,
+                getString(dark ? R.string.style_theme_dark : R.string.style_theme_light), alpha));
+        setChipSelected(themeDarkBtn, dark);
+        setChipSelected(themeLightBtn, !dark);
+        for (int i = 0; i < alphaButtons.size(); i++) {
+            if (i < ALPHA_PRESETS.length) {
+                setChipSelected(alphaButtons.get(i), ALPHA_PRESETS[i] == alpha);
+            }
+        }
+    }
+
+    private void setChipSelected(TextView chip, boolean selected) {
+        chip.setBackgroundResource(selected ? R.drawable.bg_btn_key : R.drawable.bg_chip);
+        chip.setTextColor(getColor(selected ? R.color.on_hero : R.color.text_primary));
+    }
+
+    /** 테마 변경 → 저장 → 위젯 즉시 반영 */
+    private void applyWidgetTheme(String theme) {
+        CardStore.setWidgetTheme(this, theme);
+        bindStyle();
+        CardWidgetProvider.updateAllWidgets(this);
+        Toast.makeText(this,
+                "위젯 테마: " + getString(CardStore.THEME_LIGHT.equals(theme) ? R.string.style_theme_light : R.string.style_theme_dark),
+                Toast.LENGTH_SHORT).show();
+    }
+
+    /** 투명도 변경 → 저장 → 위젯 즉시 반영 */
+    private void applyWidgetAlpha(int alpha) {
+        CardStore.setWidgetAlpha(this, alpha);
+        bindStyle();
+        CardWidgetProvider.updateAllWidgets(this);
+        Toast.makeText(this, "위젯 투명도 " + alpha + "%", Toast.LENGTH_SHORT).show();
+    }
+
+    // ---------------------------------------------------------------- 업데이트 확인 (v1.1)
+
+    /**
+     * GitHub Releases 최신 릴리스를 확인한다. (추가 권한 없음 — HTTPS GET)
+     * 더 높은 버전이 있으면 안내 대화상자를 띄우고, 버튼을 누르면 외부 브라우저(ACTION_VIEW)로
+     * 릴리스 페이지를 연다. 릴리스가 없으면 "최신 버전이에요 (v1.1)" 토스트로 끝낸다.
+     */
+    private void checkUpdate() {
+        if (updateChecking) return;
+        updateChecking = true;
+        setUpdateBusy(true);
+
+        new Thread(() -> {
+            String error = null;
+            String tag = null;
+            String name = null;
+            String url = null;
+            try {
+                String json = CardStore.fetchUrl(RELEASES_LATEST_API, GITHUB_ACCEPT);
+                JSONObject obj = new JSONObject(json);
+                tag = obj.optString("tag_name", "").trim();
+                name = obj.optString("name", "").trim();
+                url = obj.optString("html_url", "").trim();
+            } catch (CardStore.HttpStatusException e) {
+                // 404 = 아직 등록된 릴리스가 없음 → '최신 버전'과 같이 깔끔하게 처리
+                if (e.code != 404) error = "HTTP " + e.code;
+            } catch (Exception e) {
+                String message = e.getMessage();
+                error = (message == null || message.isEmpty()) ? e.getClass().getSimpleName() : message;
+            }
+
+            final String fTag = tag;
+            final String fName = name;
+            final String fUrl = url;
+            final String fError = error;
+            runOnUiThread(() -> {
+                updateChecking = false;
+                setUpdateBusy(false);
+                if (fError != null) {
+                    Toast.makeText(this, "업데이트 정보를 확인하지 못했어요 (" + fError + ")", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (fTag == null || fTag.isEmpty()) {
+                    showLatestToast();
+                    return;
+                }
+                int[] latest = parseVersion(fTag);
+                int[] current = parseVersion(BuildConfig.VERSION_NAME);
+                if (latest == null || compareVersion(latest, current) > 0) {
+                    showUpdateDialog(fTag, fName, fUrl);
+                } else {
+                    showLatestToast();
+                }
+            });
+        }, "update-check").start();
+    }
+
+    private void setUpdateBusy(boolean busy) {
+        btnUpdate.setEnabled(!busy);
+        btnUpdate.setAlpha(busy ? 0.6f : 1f);
+        btnUpdate.setText(busy ? R.string.update_checking : R.string.update_check);
+    }
+
+    private void showLatestToast() {
+        Toast.makeText(this, "최신 버전이에요 (v" + BuildConfig.VERSION_NAME + ")", Toast.LENGTH_SHORT).show();
+    }
+
+    private void showUpdateDialog(String tag, String name, String url) {
+        String current = getString(R.string.version_fmt, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE);
+        StringBuilder message = new StringBuilder();
+        if (!TextUtils.isEmpty(name) && !name.equals(tag)) {
+            message.append(name).append('\n');
+        }
+        message.append("지금 버전: ").append(current).append('\n');
+        message.append("새 버전: ").append(tag).append("\n\n");
+        message.append("브라우저에서 릴리스 페이지를 열어 새 APK를 내려받은 뒤, 기존 앱 위에 그대로 설치하면 됩니다.");
+
+        final String target = TextUtils.isEmpty(url) ? RELEASES_LATEST_PAGE : url;
+        new AlertDialog.Builder(this)
+                .setTitle("새 버전이 있어요")
+                .setMessage(message.toString())
+                .setPositiveButton("릴리스 페이지 열기", (dialog, which) -> openExternalUrl(target))
+                .setNegativeButton("닫기", null)
+                .show();
+    }
+
+    /** 외부 브라우저로 URL 열기 — 추가 권한이 필요 없다. */
+    private void openExternalUrl(String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "브라우저를 열 수 없어요: " + url, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** "v1.2" · "1.2.3" · "app-v1.2" 같은 문자열에서 메이저·마이너·패치 숫자를 뽑는다. */
+    static int[] parseVersion(String raw) {
+        if (raw == null) return null;
+        Matcher matcher = Pattern.compile("(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?").matcher(raw);
+        if (!matcher.find()) return null;
+        int[] version = new int[3];
+        for (int i = 0; i < 3; i++) {
+            String group = matcher.group(i + 1);
+            if (group == null || group.isEmpty()) {
+                version[i] = 0;
+            } else {
+                try {
+                    version[i] = Integer.parseInt(group);
+                } catch (NumberFormatException e) {
+                    version[i] = 0;
+                }
+            }
+        }
+        return version;
+    }
+
+    /** a가 b보다 높으면 양수, 같으면 0, 낮으면 음수 */
+    static int compareVersion(int[] a, int[] b) {
+        if (a == null) return 1;
+        if (b == null) return -1;
+        for (int i = 0; i < 3; i++) {
+            int av = i < a.length ? a[i] : 0;
+            int bv = i < b.length ? b[i] : 0;
+            if (av != bv) return av < bv ? -1 : 1;
+        }
+        return 0;
     }
 
     // ---------------------------------------------------------------- 초기화

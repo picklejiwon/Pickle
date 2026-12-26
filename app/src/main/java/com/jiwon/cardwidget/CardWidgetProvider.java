@@ -10,14 +10,34 @@ import android.view.View;
 import android.widget.RemoteViews;
 
 /**
- * 홈화면 위젯(4×2) — 카드 3장과 합계의 이번 달 실적 현황을 보여 준다.
+ * 홈화면 위젯(4×2) — 카드 3장과 합계의 이번 달 실적 현황을 보여 준다. (v1.1: 반투명 글래스 스타일)
  *
- * <p>RemoteViews에서 확실히 지원되는 View(LinearLayout, FrameLayout, TextView, ProgressBar)만
- * 사용해 어떤 런처에서도 로드 실패가 없도록 했다. 위젯을 탭하면 MainActivity가 열린다.</p>
+ * <p>RemoteViews에서 확실히 지원되는 View(FrameLayout, LinearLayout, ImageView, TextView,
+ * ProgressBar, View)만 사용해 어떤 런처에서도 로드 실패가 없도록 했다.
+ * 위젯을 탭하면 MainActivity가 열린다.</p>
+ *
+ * <p>배경은 루트 FrameLayout 맨 뒤의 ImageView(widget_bg) 한 장이다. 테마(다크/라이트)에 따라
+ * 둥근 사각형 드로어블(bg_widget_dark / bg_widget_light)을 바꿔 넣고, 투명도(0~100)는
+ * ImageView.setImageAlpha(0~255)로 조절한다. 벡터 도형이라 리사이즈해도 모서리가 깨지지 않는다.</p>
  */
 public class CardWidgetProvider extends AppWidgetProvider {
 
-    /** 카드별 리소스 id 묶음 (인덱스 0=우리, 1=롯데, 2=하나) */
+    // ---------------------------------------------------------------- 테마 색상 (ARGB)
+
+    private static final int DARK_PRIMARY = 0xFFFFFFFF;   // 선명한 화이트
+    private static final int DARK_SUB = 0xB8FFFFFF;       // 서브 (72% 화이트)
+    private static final int DARK_AMBER = 0xFFFBBF24;     // 남은 금액
+    private static final int DARK_EMERALD = 0xFF34D399;   // 달성
+    private static final int DARK_DIVIDER = 0x22FFFFFF;   // 구분선 (13% 화이트)
+
+    private static final int LIGHT_PRIMARY = 0xFF111214;  // 다크
+    private static final int LIGHT_SUB = 0x99111214;      // 서브 (60% 다크)
+    private static final int LIGHT_AMBER = 0xFFB45309;    // 남은 금액 (앰버 700)
+    private static final int LIGHT_EMERALD = 0xFF059669;  // 달성 (에메랄드 600)
+    private static final int LIGHT_DIVIDER = 0x18000000;  // 구분선 (9% 블랙)
+
+    // ---------------------------------------------------------------- 뷰 id 묶음 (인덱스 0=우리, 1=롯데, 2=하나)
+
     private static final int[] ID_NAME = {
             R.id.w_name1, R.id.w_name2, R.id.w_name3
     };
@@ -30,12 +50,24 @@ public class CardWidgetProvider extends AppWidgetProvider {
     private static final int[] ID_BADGE_DONE = {
             R.id.w_badge1_done, R.id.w_badge2_done, R.id.w_badge3_done
     };
-    private static final int[] ID_BAR_NORMAL = {
-            R.id.w_bar1_n, R.id.w_bar2_n, R.id.w_bar3_n
+    private static final int[] ID_BAR_N_DARK = {
+            R.id.w_bar1_n_dark, R.id.w_bar2_n_dark, R.id.w_bar3_n_dark
     };
-    private static final int[] ID_BAR_DONE = {
-            R.id.w_bar1_d, R.id.w_bar2_d, R.id.w_bar3_d
+    private static final int[] ID_BAR_N_LIGHT = {
+            R.id.w_bar1_n_light, R.id.w_bar2_n_light, R.id.w_bar3_n_light
     };
+    private static final int[] ID_BAR_D_DARK = {
+            R.id.w_bar1_d_dark, R.id.w_bar2_d_dark, R.id.w_bar3_d_dark
+    };
+    private static final int[] ID_BAR_D_LIGHT = {
+            R.id.w_bar1_d_light, R.id.w_bar2_d_light, R.id.w_bar3_d_light
+    };
+
+    // 합계 행 바 id
+    private static final int TOTAL_BAR_N_DARK = R.id.w_total_bar_n_dark;
+    private static final int TOTAL_BAR_N_LIGHT = R.id.w_total_bar_n_light;
+    private static final int TOTAL_BAR_D_DARK = R.id.w_total_bar_d_dark;
+    private static final int TOTAL_BAR_D_LIGHT = R.id.w_total_bar_d_light;
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
@@ -61,11 +93,19 @@ public class CardWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    /** 현재 저장된 데이터로 위젯 RemoteViews를 만든다. */
+    /** 현재 저장된 데이터·테마·투명도로 위젯 RemoteViews를 만든다. */
     static RemoteViews buildWidgetViews(Context context) {
+        boolean dark = !CardStore.THEME_LIGHT.equals(CardStore.getWidgetTheme(context));
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_card);
 
-        // 헤더 — 제목/기준월·출처
+        // 1) 테마 — 배경 레이어·글자색·뱃지 배경
+        applyTheme(views, dark);
+
+        // 2) 투명도 — 배경 레이어 ImageView의 이미지 알파 (0~100 → 0~255)
+        int alpha = CardStore.getWidgetAlpha(context);
+        views.setInt(R.id.widget_bg, "setImageAlpha", Math.round(alpha * 255f / 100f));
+
+        // 3) 헤더 — 제목/기준월·출처
         views.setTextViewText(R.id.w_title, context.getString(R.string.widget_title));
         views.setTextViewText(R.id.w_meta, CardStore.getMonth(context) + " · " + CardStore.sourceLabelShort(context));
 
@@ -86,21 +126,17 @@ public class CardWidgetProvider extends AppWidgetProvider {
             views.setTextViewText(ID_AMOUNT[i],
                     CardStore.formatNumber(spent) + " / " + CardStore.formatNumber(target));
 
-            views.setProgressBar(ID_BAR_NORMAL[i], 100, percent, false);
-            views.setProgressBar(ID_BAR_DONE[i], 100, percent, false);
+            setRowBar(views, ID_BAR_N_DARK[i], ID_BAR_N_LIGHT[i], ID_BAR_D_DARK[i], ID_BAR_D_LIGHT[i],
+                    percent, achieved, dark);
 
             if (achieved) {
                 views.setTextViewText(ID_BADGE_DONE[i], "달성");
                 views.setViewVisibility(ID_BADGE_DONE[i], View.VISIBLE);
                 views.setViewVisibility(ID_BADGE_LEFT[i], View.GONE);
-                views.setViewVisibility(ID_BAR_DONE[i], View.VISIBLE);
-                views.setViewVisibility(ID_BAR_NORMAL[i], View.GONE);
             } else {
                 views.setTextViewText(ID_BADGE_LEFT[i], CardStore.formatNumber(remain) + " 남음");
                 views.setViewVisibility(ID_BADGE_LEFT[i], View.VISIBLE);
                 views.setViewVisibility(ID_BADGE_DONE[i], View.GONE);
-                views.setViewVisibility(ID_BAR_NORMAL[i], View.VISIBLE);
-                views.setViewVisibility(ID_BAR_DONE[i], View.GONE);
             }
         }
 
@@ -111,21 +147,17 @@ public class CardWidgetProvider extends AppWidgetProvider {
 
         views.setTextViewText(R.id.w_total_amount,
                 CardStore.formatNumber(totalSpent) + " / " + CardStore.formatNumber(totalTarget));
-        views.setProgressBar(R.id.w_total_bar_n, 100, totalPercent, false);
-        views.setProgressBar(R.id.w_total_bar_d, 100, totalPercent, false);
+        setRowBar(views, TOTAL_BAR_N_DARK, TOTAL_BAR_N_LIGHT, TOTAL_BAR_D_DARK, TOTAL_BAR_D_LIGHT,
+                totalPercent, totalAchieved, dark);
 
         if (totalAchieved) {
             views.setTextViewText(R.id.w_total_badge_done, "달성");
             views.setViewVisibility(R.id.w_total_badge_done, View.VISIBLE);
             views.setViewVisibility(R.id.w_total_badge_left, View.GONE);
-            views.setViewVisibility(R.id.w_total_bar_d, View.VISIBLE);
-            views.setViewVisibility(R.id.w_total_bar_n, View.GONE);
         } else {
             views.setTextViewText(R.id.w_total_badge_left, CardStore.formatNumber(totalRemain) + " 남음");
             views.setViewVisibility(R.id.w_total_badge_left, View.VISIBLE);
             views.setViewVisibility(R.id.w_total_badge_done, View.GONE);
-            views.setViewVisibility(R.id.w_total_bar_n, View.VISIBLE);
-            views.setViewVisibility(R.id.w_total_bar_d, View.GONE);
         }
 
         // 위젯을 탭하면 메인 앱(MainActivity)을 연다.
@@ -136,5 +168,60 @@ public class CardWidgetProvider extends AppWidgetProvider {
         views.setOnClickPendingIntent(R.id.widget_root, pendingIntent);
 
         return views;
+    }
+
+    /** 테마에 맞춰 배경 레이어·글자색·뱃지 배경을 바꿔 끼운다. */
+    private static void applyTheme(RemoteViews views, boolean dark) {
+        int primary = dark ? DARK_PRIMARY : LIGHT_PRIMARY;
+        int sub = dark ? DARK_SUB : LIGHT_SUB;
+        int amber = dark ? DARK_AMBER : LIGHT_AMBER;
+        int emerald = dark ? DARK_EMERALD : LIGHT_EMERALD;
+
+        views.setImageViewResource(R.id.widget_bg,
+                dark ? R.drawable.bg_widget_dark : R.drawable.bg_widget_light);
+
+        views.setTextColor(R.id.w_title, primary);
+        views.setTextColor(R.id.w_meta, sub);
+
+        for (int i = 0; i < CardStore.CARD_COUNT; i++) {
+            views.setTextColor(ID_NAME[i], primary);
+            views.setTextColor(ID_AMOUNT[i], sub);
+            views.setTextColor(ID_BADGE_LEFT[i], amber);
+            views.setTextColor(ID_BADGE_DONE[i], emerald);
+            views.setInt(ID_BADGE_LEFT[i], "setBackgroundResource",
+                    dark ? R.drawable.bg_badge_left_dark : R.drawable.bg_badge_left_light);
+            views.setInt(ID_BADGE_DONE[i], "setBackgroundResource",
+                    dark ? R.drawable.bg_badge_done_dark : R.drawable.bg_badge_done_light);
+        }
+
+        views.setTextColor(R.id.w_total_name, primary);
+        views.setTextColor(R.id.w_total_amount, primary);
+        views.setTextColor(R.id.w_total_badge_left, amber);
+        views.setTextColor(R.id.w_total_badge_done, emerald);
+        views.setInt(R.id.w_total_badge_left, "setBackgroundResource",
+                dark ? R.drawable.bg_badge_left_dark : R.drawable.bg_badge_left_light);
+        views.setInt(R.id.w_total_badge_done, "setBackgroundResource",
+                dark ? R.drawable.bg_badge_done_dark : R.drawable.bg_badge_done_light);
+
+        views.setInt(R.id.w_divider, "setBackgroundColor", dark ? DARK_DIVIDER : LIGHT_DIVIDER);
+    }
+
+    /**
+     * 한 줄(카드 1장 또는 합계)의 게이지 바 4개를 갱신한다.
+     * 테마(다크/라이트) × 상태(진행 중/달성) 조합마다 드로어블이 달라서 ProgressBar 4개를
+     * 겹쳐 두고 하나만 VISIBLE로 보여 준다. (RemoteViews에서 가장 안전한 방식)
+     */
+    private static void setRowBar(RemoteViews views,
+                                  int nDark, int nLight, int dDark, int dLight,
+                                  int percent, boolean achieved, boolean dark) {
+        views.setProgressBar(nDark, 100, percent, false);
+        views.setProgressBar(nLight, 100, percent, false);
+        views.setProgressBar(dDark, 100, percent, false);
+        views.setProgressBar(dLight, 100, percent, false);
+
+        views.setViewVisibility(nDark, (!achieved && dark) ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(nLight, (!achieved && !dark) ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(dDark, (achieved && dark) ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(dLight, (achieved && !dark) ? View.VISIBLE : View.GONE);
     }
 }

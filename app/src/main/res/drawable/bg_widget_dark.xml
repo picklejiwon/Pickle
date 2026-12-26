@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 위젯 배경 레이어(다크 글래스) — ImageView에 한 장 깔고 setImageAlpha(0~255)로 투명도를 조절한다.
+     베이스 색은 진하게 두고, 보이는 투명도는 ImageView 알파가 담당하므로 리사이즈해도 둥근 모서리가 찌그러지지 않는다. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/w_dark_fill" />
+    <corners android:radius="24dp" />
+    <stroke
+        android:width="1dp"
+        android:color="@color/w_dark_stroke" />
+</shape>
