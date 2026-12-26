@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">카드 실적 현황판</string>
+    <string name="widget_label">카드 실적 현황판</string>
+    <string name="widget_description">카드 3장의 이번 달 실적 달성률을 한눈에 보여 줍니다. 탭하면 사용액을 수정할 수 있습니다.</string>
+    <string name="widget_title">카드 실적 현황판</string>
+
+    <string name="card_woori">우리카드</string>
+    <string name="card_lotte">롯데카드</string>
+    <string name="card_hana">하나카드</string>
+    <string name="label_total">합계</string>
+    <string name="badge_done">달성</string>
+
+    <string name="hero_label">전체 남은 실적</string>
+    <string name="hero_done_pill">전체 달성</string>
+    <string name="hero_next_pill">추천: %1$s</string>
+
+    <string name="add_1man">+1만</string>
+    <string name="add_3man">+3만</string>
+    <string name="add_5man">+5만</string>
+    <string name="add_10man">+10만</string>
+    <string name="save">저장</string>
+    <string name="input_hint">직접 입력 (원)</string>
+
+    <string name="sheet_title">구글 시트 연동 (선택)</string>
+    <string name="sheet_desc">시트의 \'위젯\' 탭을 CSV로 내보낸 주소를 넣고 [시트에서 불러오기]를 누르면 카드별 사용액·목표를 자동으로 채웁니다. 비워 두면 앱에서 입력한 값(처음엔 임시 데이터)을 그대로 씁니다.</string>
+    <string name="sheet_url_hint">https://docs.google.com/… (CSV 주소)</string>
+    <string name="sheet_save_url">주소 저장</string>
+    <string name="sheet_load">시트에서 불러오기</string>
+    <string name="sheet_status_idle">아직 시트에서 불러온 적이 없어요. 비워 두면 앱에 입력한 값(처음엔 임시 데이터)을 그대로 씁니다.</string>
+    <string name="sheet_status_loading">불러오는 중…</string>
+
+    <string name="reset">초기화</string>
+    <string name="reset_title">초기화</string>
+    <string name="reset_zero">이번 달 사용액 0으로 초기화</string>
+    <string name="reset_temp">임시 데이터로 되돌리기</string>
+    <string name="reset_cancel">취소</string>
+    <string name="footer_note">위젯을 탭하면 이 화면이 열립니다. 저장하면 홈화면 위젯이 바로 갱신됩니다.</string>
+</resources>

@@ -1,0 +1,156 @@
+# 카드 실적 현황판 — 갤럭시 홈화면 위젯
+
+카드 3장의 **이번 달 실적 달성률**을 홈화면 위젯(4×2, 리사이즈 가능)으로 보여 주고, 앱에서 사용액을 바로 고쳐 위젯에 즉시 반영하는 아주 작은 안드로이드 앱입니다.
+
+- 외부 라이브러리 **0개** — Android 표준 API(Java)만 사용해서 빌드 실패 요인이 거의 없습니다.
+- GitHub Actions에서 무료로 `app-debug.apk`를 자동 빌드합니다.
+- 앱 이름: `카드 실적 현황판` · 패키지: `com.jiwon.cardwidget`
+- `compileSdk 34` · `targetSdk 34` · `minSdk 26` (Android 8.0 이상 — 갤럭시 Z Fold7 등 최신 기기 호환)
+
+## 기본(임시) 데이터
+
+| 카드 | 사용액 | 목표 | 남은 금액 | 진행률 |
+|---|---:|---:|---:|---:|
+| 우리카드 | 180,000 | 300,000 | 120,000 | 60% |
+| 롯데카드 | 400,000 | 400,000 | 달성 | 100% |
+| 하나카드 | 220,000 | 500,000 | 280,000 | 44% |
+| **합계** | **800,000** | **1,200,000** | **400,000** | 67% |
+
+처음 실행하면 위 임시 데이터가 뜨고, 앱에서 값을 저장하거나 구글 시트 CSV를 불러오면 그 값으로 바뀝니다.
+
+## 1. GitHub Actions로 APK 빌드
+
+1. 이 폴더의 내용을 GitHub 저장소의 **루트**에 올립니다(`main` 브랜치에 push하면 자동 실행).
+2. 또는 저장소 **Actions** 탭 → `Build Debug APK` → **Run workflow**.
+3. 실행이 끝나면 해당 run의 **Artifacts**에서 `card-widget-debug-apk`를 내려받습니다. 압축을 풀면 `app-debug.apk`가 있습니다.
+
+워크플로 파일: `.github/workflows/build-apk.yml`
+
+| 단계 | 내용 |
+|---|---|
+| Runner | `ubuntu-latest` |
+| JDK | Temurin 17 |
+| Android SDK | `platforms;android-34` · `build-tools;34.0.0` · `platform-tools` |
+| Gradle | 8.7 (`gradle/actions/setup-gradle@v4`) |
+| 빌드 | `gradle assembleDebug --no-daemon` |
+| 결과물 | `app/build/outputs/apk/debug/app-debug.apk` → 아티팩트 업로드 |
+
+> Gradle Wrapper(`gradlew`) 없이도 Actions에서 바로 빌드되도록 `setup-gradle`로 Gradle 8.7을 설치해 `gradle` 명령을 사용합니다.
+
+## 2. PC에서 직접 빌드하기 (선택)
+
+- **Android Studio**: 폴더를 열고 ▶ Run(또는 Build → Build App Bundle(s) / APK(s) → Build APK(s)).
+- **명령줄**: JDK 17 + Android SDK(API 34, build-tools 34.0.0)를 설치한 뒤 프로젝트 루트에서
+
+```bash
+gradle assembleDebug
+```
+
+## 3. 폰에 설치하기
+
+1. `app-debug.apk`를 폰으로 옮깁니다(드라이브·메일·USB·ADB 아무거나).
+2. 파일 관리자에서 APK를 탭 → "출처를 알 수 없는 앱 설치"를 허용 → 설치.
+3. 또는 PC와 연결해 `adb install -r app-debug.apk`.
+
+## 4. 홈화면에 위젯 올리기
+
+1. 홈화면 빈 곳을 길게 누르기 → **위젯** → 목록에서 **카드 실적 현황판**을 찾아 홈화면으로 끌어다 놓습니다(기본 4×2, 가로·세로 리사이즈 가능).
+2. 위젯을 탭하면 앱이 열립니다.
+
+## 5. 사용법
+
+- 카드별 **+1만 / +3만 / +5만 / +10만** 버튼 또는 숫자 직접 입력 후 **저장** → SharedPreferences에 저장되고 홈화면 위젯이 **즉시** 다시 그려집니다.
+- 위젯 표시: `제목 · 기준월 · 출처(임시/직접/시트)`, 카드별 `사용액 / 목표` · `남은 금액`(달성 시 초록색 `달성`) · 진행률 바, 합계 행.
+- 위젯 자동 갱신 주기: 30분(`updatePeriodMillis=1800000`). 앱에서 저장하면 주기와 상관없이 바로 갱신됩니다.
+- **초기화** 버튼:
+  - `이번 달 사용액 0으로 초기화` — 사용액만 0, 목표는 유지, 기준월을 현재 달로.
+  - `임시 데이터로 되돌리기` — 위 기본(임시) 데이터로 복귀.
+
+## 6. 구글 시트 CSV 연동 (선택)
+
+구글 스프레드시트의 `위젯` 탭을 CSV로 내보낸 주소를 앱 아래 입력칸에 넣으면, **시트에서 불러오기**로 사용액·목표를 자동으로 채울 수 있습니다. **주소를 비워 두면 앱에서 입력한 값(처음엔 임시 데이터)을 그대로 씁니다.**
+
+### 시트 구성 (예시)
+
+`위젯` 탭, A1:D6
+
+| | A | B | C | D |
+|---|---|---|---|---|
+| 1 | 카드 | 사용액 | 목표 | 남은금액 |
+| 2 | 우리카드 | 180000 | 300000 | `=MAX(0,C2-B2)` |
+| 3 | 롯데카드 | 400000 | 400000 | `=MAX(0,C3-B3)` |
+| 4 | 하나카드 | 220000 | 500000 | `=MAX(0,C4-B4)` |
+| 5 | 합계 | `=SUM(B2:B4)` | `=SUM(C2:C4)` | `=MAX(0,C5-B5)` |
+| 6 | 기준월 | 2026-12 | | |
+
+- CSV의 `우리` / `롯데` / `하나`가 들어간 행의 **2번째 칸=사용액, 3번째 칸=목표**를 읽습니다. 카드 이름 뒤에 마스킹 표기 등이 붙어도 키워드만 맞으면 됩니다.
+- `기준월` 행의 2번째 칸은 위젯 헤더의 기준월로 쓰입니다.
+- 헤더 행(`카드, 사용액, …`)과 `합계` 행은 자동으로 건너뜁니다.
+
+### CSV 주소 얻는 방법 (둘 중 하나)
+
+**방법 A — 웹에 게시(탭 하나만 CSV로 공개, 추천)**
+
+1. 스프레드시트 → **파일 → 공유 → 웹에 게시**
+2. 링크 탭에서 `위젯` 탭을 고르고 형식을 **쉼표로 구분된 값(.csv)** 으로 선택 → **게시**
+3. 나온 주소(`https://docs.google.com/spreadsheets/d/e/.../pub?gid=...&single=true&output=csv`)를 복사해 앱에 붙여넣기
+
+**방법 B — 링크가 있는 모든 사용자(뷰어)로 공유 후 내보내기 주소**
+
+```
+https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
+```
+
+- `YOUR_SHEET_ID`: 시트 주소 `https://docs.google.com/spreadsheets/d/<여기>/edit`의 `<여기>` 값
+- `gid`: `위젯` 탭의 시트 ID(탭 주소의 `#gid=` 숫자). 또는 탭 이름으로:
+  `https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/gviz/tq?tqx=out:csv&sheet=위젯`
+
+> **주의**: 방법 A·B 모두 **링크를 아는 사람이면 시트를 읽을 수 있게** 됩니다(편집은 불가). 민감한 내용이 있으면 시트를 비공개로 두고 이 기능을 쓰지 말고 앱에서 직접 입력하세요. `https://` 주소만 받습니다.
+
+### 동작
+
+1. 앱 아래 **구글 시트 연동** 칸에 CSV 주소를 붙여넣고 **주소 저장**.
+2. **시트에서 불러오기** → 성공하면 카드 값·목표·기준월이 저장되고 출처 표시가 `시트`로 바뀌며 위젯이 바로 갱신됩니다. 아래에 `마지막 동기화: yyyy-MM-dd HH:mm`이 표시됩니다.
+3. 실패하면 이유를 보여 줍니다: `HTTP 401/403`(비공개), `시트가 비공개인 것 같아요`(로그인 페이지), `카드 행을 찾지 못했어요`(다른 탭/잘못된 주소).
+4. 시트에서 불러온 뒤 앱에서 손으로 고치면 출처가 `직접 입력`으로 바뀝니다.
+
+## 7. 파일 구성
+
+```
+.
+├── .github/workflows/build-apk.yml     # GitHub Actions: APK 자동 빌드·아티팩트 업로드
+├── .gitignore
+├── README.md
+├── build.gradle                        # 루트 (AGP 8.5.2)
+├── settings.gradle
+├── gradle.properties
+└── app
+    ├── build.gradle                    # compileSdk 34 / minSdk 26 / Java 17, 의존성 없음
+    ├── proguard-rules.pro
+    └── src/main
+        ├── AndroidManifest.xml         # INTERNET 권한, MainActivity, CardWidgetProvider
+        ├── java/com/jiwon/cardwidget
+        │   ├── CardStore.java          # SharedPreferences + 기본 임시 데이터 + CSV 파싱·다운로드
+        │   ├── CardWidgetProvider.java # AppWidgetProvider: 위젯 그리기, 탭→MainActivity, 즉시 갱신
+        │   └── MainActivity.java       # 카드 3장 편집(+1/3/5/10만·직접 입력·저장), CSV URL, 초기화
+        └── res
+            ├── drawable/               # 위젯·카드 둥근 배경, 진행률 바, 뱃지, 런처 아이콘
+            ├── layout/
+            │   ├── widget_card.xml     # 홈화면 위젯(4×2) — RemoteViews 안전 View만
+            │   ├── activity_main.xml   # 메인 화면
+            │   └── item_card_editor.xml# 카드 1장 편집 블록(3번 재사용)
+            ├── mipmap-anydpi-v26/ic_launcher.xml
+            ├── values/                 # strings.xml, colors.xml, styles.xml
+            └── xml/card_widget_info.xml# 4×2, 리사이즈, updatePeriodMillis 1800000
+```
+
+## 8. 빌드 설정 요약
+
+| 항목 | 값 |
+|---|---|
+| Android Gradle Plugin | 8.5.2 |
+| Gradle | 8.7 |
+| JDK | 17 |
+| compileSdk / targetSdk / minSdk | 34 / 34 / 26 |
+| 외부 의존성 | 없음 (AndroidX·Google Play Services 미사용) |
+| 권한 | `INTERNET` (구글 시트 CSV 불러오기용) |
