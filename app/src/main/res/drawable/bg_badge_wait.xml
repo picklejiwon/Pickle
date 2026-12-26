@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- v1.5.0 메인 카드 줄 상태 배지: 대기(그레이) -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <solid android:color="@color/bg_fill" />
-    <corners android:radius="999dp" />
-</shape>

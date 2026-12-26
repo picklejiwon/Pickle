@@ -51,6 +51,8 @@ public final class CardStore {
     private static final String KEY_SERVER_TOKEN = "server_token";
     private static final String KEY_SERVER_LAST_SYNC = "server_last_sync";
     private static final String KEY_SERVER_LAST_ERROR = "server_last_error";
+    /** v1.5.2: 위젯 onUpdate가 마지막으로 자동 시트 동기화를 시도한 시각 (연속 중복 호출 방지) */
+    private static final String KEY_WIDGET_SYNC_LAST_ATTEMPT = "widget_sync_last_attempt";
 
     /** 위젯 배경 투명도 기본값 (0~100, 55 = 적당히 배경화면이 비치는 반투명 글래스) */
     public static final int DEFAULT_WIDGET_ALPHA = 55;
@@ -279,6 +281,24 @@ public final class CardStore {
         return !getServerUrl(context).isEmpty() && !getServerToken(context).isEmpty();
     }
 
+    /**
+     * v1.5.2: 서버(구글 시트 Apps Script) 연동 모드인지 — 웹앱 URL과 보안 토큰이 모두 설정됨.
+     * ({@link #isServerConfigured(Context)}와 같은 조건 — 위젯 30분 자동 시트 동기화 판단에 쓴다.)
+     */
+    public static boolean isServerMode(Context context) {
+        return isServerConfigured(context);
+    }
+
+    /** v1.5.2: 위젯 onUpdate가 마지막으로 자동 시트 동기화를 시도한 시각 (0 = 아직 없음) */
+    public static long getWidgetSyncLastAttempt(Context context) {
+        return prefs(context).getLong(KEY_WIDGET_SYNC_LAST_ATTEMPT, 0L);
+    }
+
+    /** v1.5.2: 위젯 자동 시트 동기화 시도 시각을 저장한다. (연속 중복 호출 방지용) */
+    public static void setWidgetSyncLastAttempt(Context context, long millis) {
+        prefs(context).edit().putLong(KEY_WIDGET_SYNC_LAST_ATTEMPT, Math.max(0L, millis)).apply();
+    }
+
     public static long getServerLastSync(Context context) {
         return prefs(context).getLong(KEY_SERVER_LAST_SYNC, 0L);
     }
@@ -326,8 +346,11 @@ public final class CardStore {
         if (!state.transitionCard.isEmpty()) {
             editor.putString(KEY_TRANSITION_CARD, CardPlan.normalizeTransitionName(state.transitionCard));
         }
+        long now = System.currentTimeMillis();
         editor.putString(KEY_SOURCE, SOURCE_SERVER);
-        editor.putLong(KEY_SERVER_LAST_SYNC, System.currentTimeMillis());
+        editor.putLong(KEY_SERVER_LAST_SYNC, now);
+        // v1.5.2: 하단 바 '마지막 시트 동기화' 시각 — CSV 불러오기(applyCsv)와 같은 키(KEY_LAST_SYNC)를 쓴다.
+        editor.putLong(KEY_LAST_SYNC, now);
         editor.putString(KEY_SERVER_LAST_ERROR, "");
         editor.apply();
         return next.size();
@@ -345,6 +368,11 @@ public final class CardStore {
         prefs(context).edit().putString(KEY_CSV_URL, clean).apply();
     }
 
+    /**
+     * 마지막 시트 동기화 시각 (ms, 0 = 아직 없음).
+     * 구글 시트 CSV 불러오기({@link #applyCsv})와 실시간 서버 동기화({@link #applyServerState}) 성공 시 갱신된다.
+     * 메인 화면 하단 바 왼쪽('마지막 시트 동기화: …')에 표시한다. (v1.5.2)
+     */
     public static long getLastSync(Context context) {
         return prefs(context).getLong(KEY_LAST_SYNC, 0L);
     }
@@ -604,6 +632,14 @@ public final class CardStore {
     }
 
     /**
+     * v1.5.2 위젯 30분 자동 동기화용 GET — {@code goAsync()} 제한 시간(약 60초) 안에 끝나도록
+     * 연결·읽기 제한 시간을 8초로 짧게 두고 리다이렉트도 3홉까지만 따라간다. (백그라운드 스레드 전용)
+     */
+    public static String fetchServerStateForWidget(String webAppUrl, String token) throws IOException {
+        return fetchUrl(ServerSync.buildGetUrl(webAppUrl, token), "application/json", 8000, 3);
+    }
+
+    /**
      * POST {webAppUrl} (application/json) — add/set/save_config 요청을 보내고 최신 상태 JSON을 돌려받는다.
      *
      * <p>Google Apps Script는 POST에 HTTP 302 리다이렉트를 돌려주고, 그 목적지에 GET으로 다시 요청해야
@@ -692,8 +728,13 @@ public final class CardStore {
      * 리다이렉트는 최대 5번 따라간다. 반드시 백그라운드 스레드에서 호출해야 한다.
      */
     public static String fetchUrl(String urlStr, String accept) throws IOException {
+        return fetchUrl(urlStr, accept, 15000, 5);
+    }
+
+    /** 연결·읽기 제한 시간(timeoutMs)과 리다이렉트 최대 횟수를 지정하는 공통 https GET. (v1.5.2 위젯 자동 동기화용) */
+    static String fetchUrl(String urlStr, String accept, int timeoutMs, int maxRedirects) throws IOException {
         String current = urlStr;
-        for (int hop = 0; hop < 6; hop++) {
+        for (int hop = 0; hop <= maxRedirects; hop++) {
             URL url = new URL(current);
             String protocol = url.getProtocol();
             if (!"https".equals(protocol) && !"http".equals(protocol)) {
@@ -701,8 +742,8 @@ public final class CardStore {
             }
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             try {
-                conn.setConnectTimeout(15000);
-                conn.setReadTimeout(15000);
+                conn.setConnectTimeout(timeoutMs);
+                conn.setReadTimeout(timeoutMs);
                 conn.setInstanceFollowRedirects(false);
                 conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) CardWidget/" + BuildConfig.VERSION_NAME);
                 conn.setRequestProperty("Accept", accept);

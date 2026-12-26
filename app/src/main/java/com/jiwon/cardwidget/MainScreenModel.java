@@ -1,43 +1,43 @@
 package com.jiwon.cardwidget;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.TimeZone;
 
 /**
- * v1.5.0 메인 화면(시안 A · 초심플 빠른 입력형) 계산 모델 — 순수 자바(Android 의존 없음, 단위 테스트 대상).
+ * v1.5.2 메인 화면(순수 구글 시트 연동 현황판) 계산 모델 — 순수 자바(Android 의존 없음, 단위 테스트 대상).
  *
- * <p>메인 화면에는 설정 섹션이 모두 빠지고 <b>히어로</b>(지금 쓸 1순위 카드)와 <b>카드별 빠른 입력</b>
- * 목록만 남는다. 이 클래스는 두 영역에 표시할 문구·숫자를 한곳에서 계산해 위젯·앱·테스트가 같은 규칙을
- * 쓰도록 한다. 카드 순서·추천 판정·금액 서식은 기존 {@link CardPlan}·{@link CardItem}을 그대로 이용한다.</p>
+ * <p>v1.5.0의 빠른 입력(+1만/+5만/직접 수정) 버튼은 v1.5.2에서 모두 빠지고, 메인은 구글 시트에서
+ * 동기화된 사용액을 <b>읽기 전용 현황판</b>으로 보여 준다. 이 클래스는 화면 곳곳에 표시할 문구·숫자를
+ * 한곳에서 계산해 앱·테스트가 같은 규칙을 쓰도록 한다. 카드 순서·추천 판정·금액 서식은 기존
+ * {@link CardPlan}·{@link CardItem}을 그대로 이용한다.</p>
  *
  * <ul>
  *   <li>금액 서식은 v1.3.2/v1.4.0과 같은 만 원 단위 소수 첫째 자리 고정 표시
  *       ({@link CardPlan#manNumber(long)}): {@code 18.0만}, {@code 17.3만}, {@code 0.0만}</li>
- *   <li>카드 줄 상태 배지: 1순위 추천 = {@code 진행중} · 목표 달성 = {@code 달성 완료} · 나머지 = {@code 대기}</li>
- *   <li>빠른 입력 버튼은 {@code +1만}(10,000원) · {@code +5만}(50,000원) 두 개뿐이다.</li>
+ *   <li>카드 줄: 카드명 · {사용액 / 목표액} · 남은 금액(달성 시 {@code 달성완료}) · 진행률 바</li>
+ *   <li>목표 달성 카드는 {@link #ACHIEVED_ALPHA}(0.32f)로 흐릿하게 표시한다.</li>
+ *   <li>하단 바: 왼쪽 마지막 시트 동기화 시각({@link #sheetSyncLabel(long)}) · 오른쪽 버전({@link #versionLabel(String)})</li>
  * </ul>
  */
 public final class MainScreenModel {
 
-    /** 빠른 입력 버튼 "+1만" 이 더하는 금액 (원) */
-    public static final long QUICK_ADD_1MAN = 10000L;
-    /** 빠른 입력 버튼 "+5만" 이 더하는 금액 (원) */
-    public static final long QUICK_ADD_5MAN = 50000L;
-    /** 메인 화면의 빠른 입력 버튼 금액 — 버튼 순서(+1만, +5만)와 같다 */
-    public static final long[] QUICK_ADDS = {QUICK_ADD_1MAN, QUICK_ADD_5MAN};
+    /** 목표 달성(achieved) 카드에 적용하는 투명도 — 회색 톤 + 흐릿하게 (v1.5.2) */
+    public static final float ACHIEVED_ALPHA = 0.32f;
+
+    /** 카드 줄 오른쪽 문구 — 목표 달성 시 */
+    public static final String REMAIN_DONE = "달성완료";
+
+    /** 하단 바 — 시트 동기화 기록이 아직 없을 때 */
+    public static final String SYNC_NEVER = "아직 없음";
 
     /** 히어로 우측 알약 — 지금 쓸 1순위(첫 미달성) 카드가 있을 때 */
     public static final String HERO_BADGE_RECOMMEND = "추천";
     /** 히어로 우측 알약 — 모든 카드를 달성했을 때 */
     public static final String HERO_BADGE_ALL_DONE = "전부 달성";
-
-    /** 카드 줄 상태 배지 — 1순위 추천 카드 */
-    public static final String QUICK_BADGE_PROGRESS = "진행중";
-    /** 카드 줄 상태 배지 — 목표 달성 */
-    public static final String QUICK_BADGE_DONE = "달성 완료";
-    /** 카드 줄 상태 배지 — 아직 순서가 오지 않은 카드 */
-    public static final String QUICK_BADGE_WAIT = "대기";
 
     private MainScreenModel() {
     }
@@ -77,7 +77,7 @@ public final class MainScreenModel {
      * 카드 목록으로 히어로(지금 쓸 1순위 카드)의 표시 값을 계산한다.
      *
      * <p>첫 미달성 카드가 있으면 그 카드의 이름·남은 금액·진행률·금액을,
-     * 모든 카드를 달성했으면 전환 카드 이름과 전체 합계를 쓴다.</p>
+     * 모든 카드를 달성했으면 전환 카드 이름과 전체 합계(100%)를 쓴다.</p>
      */
     public static Hero hero(List<CardItem> cards, String transitionName) {
         int n = cards == null ? 0 : cards.size();
@@ -113,37 +113,38 @@ public final class MainScreenModel {
         return new Hero(allDone, badge, name, sub, percent, amountText, percentText);
     }
 
-    // ---------------------------------------------------------------- 카드별 빠른 입력 목록
+    // ---------------------------------------------------------------- 카드별 현황 목록
 
-    /** 메인 화면 카드별 빠른 입력 한 줄에 표시할 값 묶음 */
-    public static final class QuickItem {
+    /** 메인 화면 카드 한 장(현황판 한 줄)에 표시할 값 묶음 */
+    public static final class CardRow {
         public final String key;
         public final String name;
-        /** 상태 배지: "진행중" / "달성 완료" / "대기" */
-        public final String badge;
-        /** 사용액/목표액: "18.0만 / 30.0만" */
+        /** 사용액 / 목표액: "18.0만 / 30.0만" */
         public final String amountText;
+        /** 남은 금액: "12.0만 남음" · "5,000원 남음" · 달성 시 "달성완료" */
+        public final String remainText;
         /** 진행률 바 값 (미달성 카드는 99를 넘지 않음) */
         public final int percent;
+        /** 목표 달성 — 회색 톤 + alpha 0.32f로 흐릿하게 그린다 */
         public final boolean achieved;
-        /** 지금 쓸 1순위 추천 카드인지 */
+        /** 지금 쓸 1순위 추천 카드인지 (첫 미달성) */
         public final boolean recommended;
 
-        QuickItem(String key, String name, String badge, String amountText,
-                  int percent, boolean achieved, boolean recommended) {
+        CardRow(String key, String name, String amountText, String remainText,
+                int percent, boolean achieved, boolean recommended) {
             this.key = key;
             this.name = name;
-            this.badge = badge;
             this.amountText = amountText;
+            this.remainText = remainText;
             this.percent = percent;
             this.achieved = achieved;
             this.recommended = recommended;
         }
     }
 
-    /** 카드 목록 순서 그대로 빠른 입력 목록 표시 값을 계산한다. */
-    public static List<QuickItem> quickItems(List<CardItem> cards) {
-        List<QuickItem> result = new ArrayList<>();
+    /** 카드 목록 순서 그대로 현황판 줄 표시 값을 계산한다. */
+    public static List<CardRow> cardRows(List<CardItem> cards) {
+        List<CardRow> result = new ArrayList<>();
         if (cards == null || cards.isEmpty()) return result;
         int n = cards.size();
         long[] spent = new long[n];
@@ -156,11 +157,11 @@ public final class MainScreenModel {
         for (int i = 0; i < n; i++) {
             CardItem card = cards.get(i);
             CardPlan.Status status = statuses[i];
-            result.add(new QuickItem(
+            result.add(new CardRow(
                     card.key,
                     card.name,
-                    quickBadgeText(status),
                     manRangeText(card.spent, card.goal),
+                    remainText(card.spent, card.goal),
                     CardPlan.barPercent(card.spent, card.goal),
                     status == CardPlan.Status.DONE,
                     status == CardPlan.Status.RECOMMEND));
@@ -168,47 +169,43 @@ public final class MainScreenModel {
         return result;
     }
 
-    /** 카드 줄 상태 배지 문구: 추천→"진행중" · 달성→"달성 완료" · 대기→"대기" */
-    public static String quickBadgeText(CardPlan.Status status) {
-        if (status == CardPlan.Status.RECOMMEND) return QUICK_BADGE_PROGRESS;
-        if (status == CardPlan.Status.DONE) return QUICK_BADGE_DONE;
-        return QUICK_BADGE_WAIT;
+    /**
+     * 카드 한 장의 남은 금액 문구.
+     * 목표 달성 → "달성완료" · 1만 원 이상 → "12.0만 남음"(만 원 단위 소수 첫째 자리) · 1만 원 미만 → "5,000원 남음"
+     */
+    public static String remainText(long spent, long goal) {
+        if (CardPlan.isAchieved(spent, goal)) return REMAIN_DONE;
+        long remain = Math.max(0L, goal - spent);
+        if (remain < 10000L) {
+            return String.format(Locale.KOREA, "%,d원 남음", remain);
+        }
+        return CardPlan.manNumber(remain) + "만 남음";
     }
 
-    // ---------------------------------------------------------------- 빠른 입력 동작
-
-    /** 빠른 입력 버튼을 눌렀을 때의 새 사용액 (0 아래로 내려가지 않는다). */
-    public static long afterQuickAdd(long spent, long delta) {
-        return Math.max(0L, spent + delta);
-    }
+    // ---------------------------------------------------------------- 하단 바 · 배너 문구
 
     /**
-     * 직접 수정 입력칸의 금액 문자열을 원 단위 금액으로 바꾼다.
-     * 숫자로 읽을 수 없거나 음수이면 -1을 돌려준다. (예: "230000" → 230000 · "230,000원" → 230000)
-     *
-     * <p>{@link CardStore#parseAmount(String)}와 같은 규칙(쉼표·공백·원·₩ 제거 후 반올림)이다.</p>
+     * 하단 바 왼쪽 문구: "마지막 시트 동기화: 2026-12-27 04:30" (Asia/Seoul 기준).
+     * 동기화 기록이 없으면(0 이하) "마지막 시트 동기화: 아직 없음".
      */
-    public static long parseDirectAmount(String raw) {
-        if (raw == null) return -1L;
-        String cleaned = raw.replace(",", "")
-                .replace(" ", "")
-                .replace("\u00A0", "")
-                .replace("원", "")
-                .replace("₩", "")
-                .trim();
-        if (cleaned.isEmpty()) return -1L;
-        try {
-            double value = Double.parseDouble(cleaned);
-            if (Double.isNaN(value) || Double.isInfinite(value) || value < 0) return -1L;
-            return Math.round(value);
-        } catch (NumberFormatException e) {
-            return -1L;
-        }
+    public static String sheetSyncLabel(long lastSyncMillis) {
+        String prefix = "마지막 시트 동기화: ";
+        if (lastSyncMillis <= 0L) return prefix + SYNC_NEVER;
+        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.KOREA);
+        format.setTimeZone(TimeZone.getTimeZone("Asia/Seoul"));
+        return prefix + format.format(new Date(lastSyncMillis));
     }
 
-    /** 직접 수정 입력값이 올바른 금액인지 */
-    public static boolean isValidDirectAmount(String raw) {
-        return parseDirectAmount(raw) >= 0L;
+    /** 하단 바 오른쪽 문구: "v1.5.2" (BuildConfig.VERSION_NAME) */
+    public static String versionLabel(String versionName) {
+        String value = versionName == null ? "" : versionName.trim();
+        return "v" + value;
+    }
+
+    /** 컴팩트 업데이트 배너 제목: "새 버전 v1.5.3 출시됨" */
+    public static String updateBannerTitle(String versionName) {
+        String value = versionName == null ? "" : versionName.trim();
+        return "새 버전 v" + value + " 출시됨";
     }
 
     // ---------------------------------------------------------------- 숫자 서식

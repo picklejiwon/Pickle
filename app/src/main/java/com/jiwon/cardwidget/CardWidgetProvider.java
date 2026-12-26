@@ -3,6 +3,7 @@ package com.jiwon.cardwidget;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -11,6 +12,9 @@ import android.view.View;
 import android.widget.RemoteViews;
 
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 홈화면 위젯(기본 4×2, 리사이즈 가능) — v1.2 시안 3 · 큰 히어로 강조형 + v1.3 컴팩트(2×2) 자동 전환
@@ -40,8 +44,25 @@ import java.util.List;
  * ProgressBar)만 사용한다. 텍스트 색·바 색은 테마(다크/라이트)에 맞춰 colors.xml의 리소스에서
  * 골라 넣고, 게이지 바는 색×테마 조합마다 ProgressBar를 겹쳐 두고 하나만 VISIBLE로 보여 준다.
  * 위젯을 탭하면 MainActivity가 열린다.</p>
+ *
+ * <p>v1.5.2 — <b>30분 주기 자동 시트 동기화</b>: {@link #onUpdate}가 불리면(updatePeriodMillis = 30분) 먼저
+ * 로컬 캐시로 위젯을 즉시 그리고, 서버 연동 모드({@link CardStore#isServerMode})이면
+ * {@code goAsync()}로 백그라운드 스레드를 이어 받아 구글 시트(Apps Script) 데이터를 GET
+ * ({@link CardStore#fetchServerStateForWidget}) → {@link ServerSync#parseState} →
+ * {@link CardStore#applyServerState}로 반영한 뒤 위젯을 다시 그린다. 연속 중복 호출은
+ * {@link WidgetSyncPolicy}와 진행 중 플래그로 막고, 실패하면 기존 로컬 캐시를 그대로 둔다.</p>
  */
 public class CardWidgetProvider extends AppWidgetProvider {
+
+    /** v1.5.2: 위젯 자동 시트 동기화 전용 단일 백그라운드 스레드 (작업이 겹치지 않게 순서대로) */
+    private static final ExecutorService SYNC_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "widget-sheet-sync");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    /** v1.5.2: 자동 동기화가 진행 중인지 — 연속 중복 호출(다른 onUpdate 브로드캐스트) 방지 */
+    private static final AtomicBoolean SYNC_IN_FLIGHT = new AtomicBoolean(false);
 
     /** 가로 폭이 이 값(dip) 미만이면 컴팩트(2×2) 레이아웃으로 자동 전환한다. */
     static final int COMPACT_WIDTH_THRESHOLD_DP = 230;
@@ -115,6 +136,7 @@ public class CardWidgetProvider extends AppWidgetProvider {
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
         if (appWidgetManager == null) return;
+        // 1) 로컬 캐시로 먼저 즉시 그린다 — 네트워크를 기다리지 않아 위젯 갱신이 늦어지지 않는다.
         if (appWidgetIds != null && appWidgetIds.length > 0) {
             for (int appWidgetId : appWidgetIds) {
                 Bundle options = readOptions(appWidgetManager, appWidgetId);
@@ -124,6 +146,78 @@ public class CardWidgetProvider extends AppWidgetProvider {
         } else {
             updateAllWidgets(context);
         }
+        // 2) v1.5.2: 서버 연동 모드면 30분 주기 onUpdate 때 백그라운드로 시트를 자동 동기화한다.
+        if (context == null) return;
+        syncFromServerInBackground(context);
+    }
+
+    /**
+     * v1.5.2 — 위젯 30분 주기 자동 시트 동기화.
+     *
+     * <p>서버 모드({@link CardStore#isServerMode} 및 URL·토큰 설정)이고, 직전 시도로부터
+     * {@link WidgetSyncPolicy#MIN_SYNC_INTERVAL_MS} 이상 지났으며, 다른 동기화가 진행 중이 아닐 때만
+     * {@code goAsync()}로 브로드캐스트 수신 제한 시간을 연장해 백그라운드에서 GET 동기화한다.
+     * 성공하면 카드·마지막 시트 동기화 시각을 갱신하고 위젯을 다시 그리고, 실패하면 오류만 남기고
+     * 기존 로컬 캐시(카드 목록·사용액)는 건드리지 않는다.</p>
+     */
+    private void syncFromServerInBackground(Context context) {
+        final Context app = context.getApplicationContext();
+        if (!CardStore.isServerMode(app) || CardStore.getServerUrl(app).isEmpty()) return;
+
+        final long now = System.currentTimeMillis();
+        if (!WidgetSyncPolicy.shouldSync(
+                CardStore.isServerMode(app),
+                CardStore.getServerUrl(app),
+                CardStore.getServerToken(app),
+                CardStore.getWidgetSyncLastAttempt(app),
+                now)) {
+            return;
+        }
+        if (!SYNC_IN_FLIGHT.compareAndSet(false, true)) return;
+
+        final BroadcastReceiver.PendingResult pendingResult;
+        try {
+            pendingResult = goAsync();
+        } catch (Exception e) {
+            SYNC_IN_FLIGHT.set(false);
+            return;
+        }
+        CardStore.setWidgetSyncLastAttempt(app, now);
+        final String url = CardStore.getServerUrl(app);
+        final String token = CardStore.getServerToken(app);
+
+        SYNC_EXECUTOR.execute(() -> {
+            try {
+                String json = CardStore.fetchServerStateForWidget(url, token);
+                ServerSync.ServerState state = ServerSync.parseState(json);
+                // 성공: 카드 목록·사용액·마지막 시트 동기화 시각 갱신 + 오류 비움
+                CardStore.applyServerState(app, state);
+            } catch (Exception e) {
+                // 실패: 기존 로컬 캐시는 그대로 두고 오류만 기록한다.
+                CardStore.setServerError(app, describeSyncError(e));
+            } finally {
+                try {
+                    updateAllWidgets(app);
+                } catch (Exception ignored) {
+                    // 위젯이 지워졌거나 갱신 중 오류가 나도 브로드캐스트는 정상 종료한다.
+                }
+                SYNC_IN_FLIGHT.set(false);
+                try {
+                    pendingResult.finish();
+                } catch (Exception ignored) {
+                    // 이미 끝난 브로드캐스트는 무시
+                }
+            }
+        });
+    }
+
+    private static String describeSyncError(Throwable error) {
+        if (error == null) return "알 수 없는 오류";
+        String message = error.getMessage();
+        if (message == null || message.trim().isEmpty()) {
+            return error.getClass().getSimpleName();
+        }
+        return message;
     }
 
     /**

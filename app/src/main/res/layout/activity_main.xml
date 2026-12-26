@@ -1,203 +1,309 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v1.5.0 메인 화면 (시안 A · 초심플 빠른 입력형)
-     상단 바(제목·새로고침·설정) + ① 지금 쓸 1순위 카드 히어로 + ② 카드별 빠른 입력만 남긴다.
-     카드 관리·전환 카드·위젯 스타일·시트/서버 연결·초기화·업데이트 확인은 모두 SettingsActivity(⚙️ 설정)로 이동. -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- v1.5.2 메인 화면 (순수 구글 시트 연동 현황판)
+     ① 상단 헤더(고정): 제목 + 벡터 아이콘 3개(새로고침 · 업데이트 · 설정, 업데이트 아이콘에 빨간 점 배지)
+     ② 가운데 ScrollView: 컴팩트 업데이트 배너 + 기준월/출처 + 히어로 + 카드별 현황(읽기 전용)
+     ③ 하단 바(고정): 마지막 시트 동기화 시각 · 버전(v1.5.2) -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true"
-    android:scrollbars="none">
+    android:orientation="vertical">
 
+    <!-- ① 상단 헤더 (고정) -->
     <LinearLayout
+        android:id="@+id/main_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
         android:paddingStart="16dp"
-        android:paddingTop="16dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="28dp">
-
-        <!-- 상단 바: 카드 실적 현황판 + 새로고침 + ⚙️ 설정 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:includeFontPadding="false"
-                android:text="@string/app_name"
-                android:textColor="@color/text_primary"
-                android:textSize="21sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btn_refresh"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:background="@drawable/bg_chip"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="@string/refresh_label"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/btn_settings"
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:layout_marginStart="6dp"
-                android:background="@drawable/bg_btn_key"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
-                android:text="@string/settings_label"
-                android:textColor="@color/on_hero"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-        </LinearLayout>
+        android:paddingTop="12dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="6dp">
 
         <TextView
-            android:id="@+id/meta_text"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:fontFeatureSettings="tnum"
-            android:textColor="@color/text_quiet"
-            android:textSize="12sp" />
+            android:layout_weight="1"
+            android:includeFontPadding="false"
+            android:text="@string/app_name"
+            android:textColor="@color/text_primary"
+            android:textSize="21sp"
+            android:textStyle="bold" />
 
-        <!-- ① 지금 쓸 1순위 카드 히어로 (v1.5 시안 A — v1.3.2/v1.4.0 금액 포맷 유지) -->
+        <ImageButton
+            android:id="@+id/btn_refresh"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_icon_button"
+            android:contentDescription="@string/refresh_label"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_refresh" />
+
+        <FrameLayout
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="2dp">
+
+            <ImageButton
+                android:id="@+id/btn_update"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_icon_button"
+                android:contentDescription="@string/update_icon_desc"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_update" />
+
+            <!-- 새 버전이 있으면 ⬇️ 모서리에 표시하는 빨간 점 배지 -->
+            <View
+                android:id="@+id/update_dot"
+                android:layout_width="11dp"
+                android:layout_height="11dp"
+                android:layout_gravity="top|end"
+                android:layout_marginTop="5dp"
+                android:layout_marginEnd="5dp"
+                android:background="@drawable/bg_dot_red"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <ImageButton
+            android:id="@+id/btn_settings"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="2dp"
+            android:background="@drawable/bg_icon_button"
+            android:contentDescription="@string/settings_label"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_settings" />
+    </LinearLayout>
+
+    <!-- ② 가운데 영역만 스크롤 -->
+    <ScrollView
+        android:id="@+id/main_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true"
+        android:scrollbars="none">
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_hero"
             android:orientation="vertical"
-            android:padding="18dp">
+            android:paddingStart="16dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="20dp">
 
+            <!-- 컴팩트 업데이트 배너 (새 버전이 있을 때만 표시) -->
             <LinearLayout
+                android:id="@+id/update_banner"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/bg_banner_update"
+                android:clickable="true"
+                android:focusable="true"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingStart="14dp"
+                android:paddingTop="9dp"
+                android:paddingEnd="9dp"
+                android:paddingBottom="9dp"
+                android:visibility="gone">
 
                 <TextView
+                    android:id="@+id/update_banner_text"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="@string/hero_label"
-                    android:textColor="@color/on_hero_dim"
-                    android:textSize="13sp" />
+                    android:ellipsize="end"
+                    android:fontFeatureSettings="tnum"
+                    android:maxLines="1"
+                    android:textColor="@color/blue"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/total_pill"
+                    android:id="@+id/update_banner_action"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_pill_blue"
-                    android:fontFeatureSettings="tnum"
-                    android:includeFontPadding="false"
-                    android:paddingStart="10dp"
-                    android:paddingTop="4dp"
-                    android:paddingEnd="10dp"
-                    android:paddingBottom="4dp"
+                    android:layout_height="32dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_btn_key"
+                    android:gravity="center"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="@string/update_banner_action"
                     android:textColor="@color/on_hero"
                     android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <TextView
-                android:id="@+id/hero_name"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:ellipsize="end"
-                android:fontFeatureSettings="tnum"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:textColor="@color/on_hero"
-                android:textSize="30sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/hero_sub"
+                android:id="@+id/meta_text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
                 android:fontFeatureSettings="tnum"
-                android:textColor="@color/on_hero_dim"
-                android:textSize="15sp" />
+                android:textColor="@color/text_quiet"
+                android:textSize="12sp" />
 
-            <ProgressBar
-                android:id="@+id/total_bar"
-                style="@android:style/Widget.Material.ProgressBar.Horizontal"
-                android:layout_width="match_parent"
-                android:layout_height="10dp"
-                android:layout_marginTop="12dp"
-                android:max="100"
-                android:progressDrawable="@drawable/progress_bar_hero" />
-
-            <!-- 히어로 카드 금액 / 진행률: "18.0만 / 30.0만" · "60%" -->
+            <!-- ① 지금 쓸 1순위 카드 히어로 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_hero"
+                android:orientation="vertical"
+                android:padding="18dp">
 
-                <TextView
-                    android:id="@+id/hero_amount"
-                    android:layout_width="0dp"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:fontFeatureSettings="tnum"
-                    android:textColor="@color/on_hero_dim"
-                    android:textSize="13sp" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/hero_label"
+                        android:textColor="@color/on_hero_dim"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/total_pill"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_pill_blue"
+                        android:fontFeatureSettings="tnum"
+                        android:includeFontPadding="false"
+                        android:paddingStart="10dp"
+                        android:paddingTop="4dp"
+                        android:paddingEnd="10dp"
+                        android:paddingBottom="4dp"
+                        android:textColor="@color/on_hero"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <TextView
-                    android:id="@+id/hero_pct"
+                    android:id="@+id/hero_name"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:ellipsize="end"
+                    android:fontFeatureSettings="tnum"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="@color/on_hero"
+                    android:textSize="30sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/hero_sub"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
                     android:fontFeatureSettings="tnum"
-                    android:textColor="@color/on_hero"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:textColor="@color/on_hero_dim"
+                    android:textSize="15sp" />
+
+                <ProgressBar
+                    android:id="@+id/total_bar"
+                    style="@android:style/Widget.Material.ProgressBar.Horizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="10dp"
+                    android:layout_marginTop="12dp"
+                    android:max="100"
+                    android:progressDrawable="@drawable/progress_bar_hero" />
+
+                <!-- 히어로 카드 금액 / 진행률: "18.0만 / 30.0만" · "60%" -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/hero_amount"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFeatureSettings="tnum"
+                        android:textColor="@color/on_hero_dim"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/hero_pct"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFeatureSettings="tnum"
+                        android:textColor="@color/on_hero"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
             </LinearLayout>
+
+            <!-- ② 카드별 현황 (읽기 전용 — 구글 시트에서 동기화된 사용액) -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:includeFontPadding="false"
+                android:text="@string/status_list_title"
+                android:textColor="@color/text_quiet"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <!-- 카드 수만큼 item_card_editor.xml 이 코드로 추가됩니다 (v1.5.2: 현황 한 줄) -->
+            <LinearLayout
+                android:id="@+id/card_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
         </LinearLayout>
+    </ScrollView>
 
-        <!-- ② 카드별 빠른 입력 -->
+    <!-- ③ 하단 바 (고정): 마지막 시트 동기화 시각 · 버전 -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/track" />
+
+    <LinearLayout
+        android:id="@+id/main_bottom_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/bg_ground"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingTop="9dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="11dp">
+
         <TextView
-            android:layout_width="wrap_content"
+            android:id="@+id/sync_time_text"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:includeFontPadding="false"
-            android:text="@string/quick_input_title"
-            android:textColor="@color/text_quiet"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <!-- 카드 수만큼 item_card_editor.xml 이 코드로 추가됩니다 (v1.5: 빠른 입력 줄) -->
-        <LinearLayout
-            android:id="@+id/card_container"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:gravity="center"
-            android:text="@string/main_footer_note"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFeatureSettings="tnum"
+            android:maxLines="1"
             android:textColor="@color/text_faint"
             android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/version_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFeatureSettings="tnum"
+            android:textColor="@color/text_faint"
+            android:textSize="11sp"
+            android:textStyle="bold" />
     </LinearLayout>
-</ScrollView>
+</LinearLayout>

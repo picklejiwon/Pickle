@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v1.5.2 메인 헤더 아이콘 버튼 배경 — 둥근 원형 + 리플 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#22000000">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/bg_fill" />
+        </shape>
+    </item>
+</ripple>
