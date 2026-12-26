@@ -1,7 +1,11 @@
 package com.jiwon.cardwidget;
 
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -10,6 +14,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -63,6 +68,12 @@ public class SettingsActivity extends CardBaseActivity {
     // 앱 관리
     private TextView btnUpdate;
     private boolean updateChecking = false;
+    // v1.5.1 인앱 자동 설치
+    private boolean updateDownloading = false;
+    /** 다운로드까지 끝났고 '이 출처 허용'을 기다리는 중 — 설정에서 돌아오면(onResume) 설치 화면을 이어서 띄운다. */
+    private boolean pendingInstall = false;
+    /** '이 출처 허용' 설정 화면을 열면서 나갔는지 — 돌아왔는데 아직 꺼져 있으면 한 번만 알려 준다. */
+    private boolean leftForInstallSettings = false;
 
     // ---------------------------------------------------------------- 생명주기
 
@@ -157,6 +168,8 @@ public class SettingsActivity extends CardBaseActivity {
         if (CardStore.isServerConfigured(this)) {
             syncFromServer(false);
         }
+        // v1.5.1: '이 출처 허용' 설정에서 돌아오면 대기 중인 APK 설치 화면을 바로 이어서 띄운다.
+        resumePendingInstallIfNeeded();
     }
 
     // ---------------------------------------------------------------- 화면 갱신
@@ -516,8 +529,8 @@ public class SettingsActivity extends CardBaseActivity {
         Toast.makeText(this, "최신 버전이에요 (v" + BuildConfig.VERSION_NAME + ")", Toast.LENGTH_SHORT).show();
     }
 
-    /** 새 버전 안내 — v{versionName}과 notes를 보여 주고 [다운로드]로 apkUrl을 연다. */
-    private void showUpdateDialog(UpdateInfo info) {
+    /** 새 버전 안내 — v{versionName}과 notes를 보여 주고 [다운로드 및 설치]로 앱 안에서 내려받아 설치한다. (v1.5.1) */
+    private void showUpdateDialog(final UpdateInfo info) {
         String current = getString(R.string.version_fmt, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE);
         StringBuilder message = new StringBuilder();
         message.append("지금 버전: ").append(current).append('\n');
@@ -525,13 +538,152 @@ public class SettingsActivity extends CardBaseActivity {
         if (!TextUtils.isEmpty(info.notes)) {
             message.append('\n').append(info.notes).append('\n');
         }
-        message.append("\n[다운로드]를 누르면 브라우저에서 새 APK를 내려받습니다. 기존 앱 위에 그대로 설치하면 됩니다.");
+        message.append('\n').append(getString(R.string.update_dialog_install_hint));
 
         new AlertDialog.Builder(this)
                 .setTitle("새 버전이 있어요")
                 .setMessage(message.toString())
-                .setPositiveButton("다운로드", (dialog, which) -> openExternalUrl(info.apkUrl))
-                .setNegativeButton("닫기", null)
+                .setPositiveButton(R.string.update_download_install, (dialog, which) -> startInAppUpdate(info))
+                .setNegativeButton(R.string.update_close, null)
+                .show();
+    }
+
+    // ---------------------------------------------------------------- 인앱 자동 설치 (v1.5.1)
+
+    /**
+     * 앱 안에서 새 APK를 {@code getCacheDir()/updates/card-widget-latest.apk}에 직접 내려받는다.
+     * (브라우저를 열지 않음 — 기존 파일 덮어쓰기, 다운로드 중 진행률을 버튼 글자로 표시)
+     */
+    private void startInAppUpdate(final UpdateInfo info) {
+        if (updateDownloading) return;
+        updateDownloading = true;
+        btnUpdate.setEnabled(false);
+        btnUpdate.setAlpha(0.6f);
+        btnUpdate.setText(R.string.update_downloading);
+
+        final File dest = ApkProviderPaths.apkFile(getCacheDir());
+        new Thread(() -> {
+            String error = null;
+            try {
+                UpdateDownloader.download(info.apkUrl, dest, (downloaded, total) -> {
+                    final String progress = UpdateDownloader.formatProgress(downloaded, total);
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (updateDownloading) btnUpdate.setText(progress);
+                    });
+                });
+            } catch (Exception e) {
+                error = UpdateDownloader.describeError(e);
+            }
+
+            final String finalError = error;
+            runOnUiThread(() -> {
+                updateDownloading = false;
+                if (isFinishing() || isDestroyed()) return;
+                btnUpdate.setEnabled(true);
+                btnUpdate.setAlpha(1f);
+                btnUpdate.setText(R.string.update_check);
+                if (finalError != null) {
+                    showUpdateDownloadFailedDialog(info, finalError);
+                    return;
+                }
+                onUpdateApkReady(dest);
+            });
+        }, "update-download").start();
+    }
+
+    /**
+     * 다운로드 완료 — '출처를 알 수 없는 앱 설치'가 허용돼 있으면 바로 시스템 설치/업데이트 팝업을 띄우고,
+     * 아니면 최초 1회 안내 후 설정 화면으로 보내며, 설정에서 돌아오면(onResume) 설치를 이어서 띄운다.
+     */
+    private void onUpdateApkReady(final File apkFile) {
+        if (canInstallPackages()) {
+            launchInstaller(apkFile);
+            return;
+        }
+        pendingInstall = true;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.update_install_permission_title)
+                .setMessage(R.string.update_install_permission_message)
+                .setPositiveButton(R.string.update_install_open_settings, (dialog, which) -> openInstallPermissionSettings())
+                .setNegativeButton(R.string.update_install_cancel, (dialog, which) -> {
+                    pendingInstall = false;
+                    Toast.makeText(SettingsActivity.this, R.string.update_install_cancelled, Toast.LENGTH_SHORT).show();
+                })
+                .setOnCancelListener(dialog -> pendingInstall = false)
+                .show();
+    }
+
+    /** '이 출처의 앱 설치' 허용 화면(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, package: URI)으로 이동. */
+    private void openInstallPermissionSettings() {
+        Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + getPackageName()));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            leftForInstallSettings = true;
+            startActivity(intent);
+            return;
+        } catch (Exception e) {
+            leftForInstallSettings = false;
+        }
+        // 일부 기기에서 출처 허용 화면이 없으면 앱 상세 설정으로 대신 안내한다.
+        try {
+            Intent detail = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()));
+            detail.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            leftForInstallSettings = true;
+            startActivity(detail);
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.update_install_settings_unavailable, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** 설정에서 돌아오면 대기 중인 APK 설치를 이어서 띄운다. (권한이 아직 없으면 안내만 남긴다) */
+    private void resumePendingInstallIfNeeded() {
+        if (!pendingInstall) return;
+        if (canInstallPackages()) {
+            pendingInstall = false;
+            leftForInstallSettings = false;
+            launchInstaller(ApkProviderPaths.apkFile(getCacheDir()));
+            return;
+        }
+        if (leftForInstallSettings) {
+            leftForInstallSettings = false;
+            Toast.makeText(this, R.string.update_install_permission_still_off, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Android 8.0(API 26)+ — 이 앱에 '출처를 알 수 없는 앱 설치'가 허용돼 있는지. (minSdk 26) */
+    private boolean canInstallPackages() {
+        return getPackageManager().canRequestPackageInstalls();
+    }
+
+    /** 시스템 설치/업데이트 팝업(ACTION_VIEW)을 띄운다 — content:// URI + 읽기 허용 플래그. */
+    private void launchInstaller(File apkFile) {
+        if (apkFile == null || !apkFile.isFile()) {
+            Toast.makeText(this, R.string.update_apk_missing, Toast.LENGTH_LONG).show();
+            return;
+        }
+        Uri apkUri = ApkFileProvider.uriFor(this, apkFile);
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setDataAndType(apkUri, ApkProviderPaths.MIME_TYPE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, R.string.update_installer_unavailable, Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, getString(R.string.update_install_failed_fmt, errorMessage(e)), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** 다운로드 실패 — 오류 안내 + 원하면 브라우저로 직접 열기 선택지. */
+    private void showUpdateDownloadFailedDialog(final UpdateInfo info, String error) {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.update_download_failed_title)
+                .setMessage(error + "\n\n" + getString(R.string.update_download_failed_browser_hint))
+                .setPositiveButton(R.string.update_open_browser, (dialog, which) -> openExternalUrl(info.apkUrl))
+                .setNegativeButton(R.string.update_close, null)
                 .show();
     }
 

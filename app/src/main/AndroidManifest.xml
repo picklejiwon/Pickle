@@ -3,6 +3,8 @@
 
     <!-- 구글 시트 CSV(https)를 불러오기 위한 인터넷 권한 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- v1.5.1 인앱 자동 설치: 앱 안에서 내려받은 APK를 시스템 설치 화면으로 바로 설치 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="true"
@@ -28,6 +30,13 @@
             android:exported="false"
             android:label="@string/settings_title"
             android:parentActivityName=".MainActivity" />
+
+        <!-- v1.5.1 인앱 자동 설치: getCacheDir()/updates/ APK를 content:// 읽기 전용으로 제공 (AndroidX FileProvider 대체) -->
+        <provider
+            android:name=".ApkFileProvider"
+            android:authorities="${applicationId}.apkprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <receiver
             android:name=".CardWidgetProvider"

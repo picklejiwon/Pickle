@@ -4,6 +4,8 @@
 
 **v1.5.0부터** 메인 화면은 `지금 쓸 1순위 카드` 히어로와 카드별 빠른 입력(`+1만` · `+5만` · `직접 수정`)만 남기고, 카드 관리·전환 카드·위젯 스타일·시트/서버 연결·초기화·업데이트 확인은 모두 오른쪽 위 **`설정`** 화면(`SettingsActivity`)으로 옮겼습니다.
 
+**v1.5.1부터** 설정의 `업데이트 확인` → `다운로드 및 설치`를 누르면 브라우저를 열지 않고 앱 안에서 새 APK를 직접 내려받아(`getCacheDir()/updates/card-widget-latest.apk`) 시스템 설치/업데이트 팝업을 바로 띄웁니다. 최초 1회만 '이 출처 허용'을 켜면 되고, 설정에서 돌아오면 설치 화면이 자동으로 이어집니다.
+
 - 외부 라이브러리 **0개** — Android 표준 API(Java)만 사용해서 빌드 실패 요인이 거의 없습니다.
 - GitHub Actions에서 무료로 `app-debug.apk`를 자동 빌드합니다.
 - 앱 이름: `카드 실적 현황판` · 패키지: `com.jiwon.cardwidget`
@@ -142,20 +144,21 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
 ├── build.gradle                        # 루트 (AGP 8.5.2)
 ├── settings.gradle
 ├── gradle.properties
-├── updates                           # 자동 업데이트 배포 파일 (v1.5.0)
+├── updates                           # 자동 업데이트 배포 파일 (v1.5.1)
 │   ├── version.json                  # 최신 versionCode·versionName·apkUrl·notes
 │   └── card-widget-latest.apk        # 최신 debug APK (version.json의 apkUrl이 가리키는 파일)
 ├── docs                              # 작업 이력·시트 연동 규격·Apps Script
 │   ├── Code.gs                       # Apps Script 웹앱 v1.4 (설정·위젯·사용내역 탭, add/set/save_config)
 │   ├── v1.4-sheet-sync.md            # API·시트 구조·오류 코드·배포 순서
 │   ├── v1.4-design.md                # v1.4 설계·마이그레이션·위젯·검증 이력
-│   └── v1.5-design.md                # v1.5.0 심플 메인 + 설정 화면 분리 설계·검증 이력
+│   ├── v1.5-design.md                # v1.5.0 심플 메인 + 설정 화면 분리 설계·검증 이력
+│   └── v1.5.1-inapp-updater.md       # v1.5.1 인앱 자동 설치 설계·검증 이력
 └── app
     ├── build.gradle                    # compileSdk 34 / minSdk 26 / Java 17, 외부 의존성 없음(테스트용 JUnit만)
     ├── proguard-rules.pro
     └── src
         ├── main
-        │   ├── AndroidManifest.xml     # INTERNET 권한, MainActivity(LAUNCHER), SettingsActivity, CardWidgetProvider
+        │   ├── AndroidManifest.xml     # INTERNET·REQUEST_INSTALL_PACKAGES 권한, MainActivity(LAUNCHER), SettingsActivity, ApkFileProvider(provider), CardWidgetProvider
         │   ├── java/com/jiwon/cardwidget
         │   │   ├── CardItem.java       # (순수 자바) 카드 한 장 모델(key·name·match·goal·spent) + JSON 목록 저장 (v1.4)
         │   │   ├── CardRules.java      # (순수 자바) 카드 추가·검증·키 생성·집계 키워드 자동값 (v1.4)
@@ -163,6 +166,9 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
         │   │   ├── CardPlan.java       # (순수 자바) 쿠팡 추천 순서·추천 카드·문구·진행률·위젯 표시 구간 (v1.4)
         │   │   ├── MainScreenModel.java # (순수 자바) v1.5 메인 화면 계산 — 히어로·빠른 입력 목록·직접 수정 파싱
         │   │   ├── UpdateInfo.java     # (순수 자바) version.json 파싱·versionCode 비교·오류 안내 — 단위 테스트 대상 (v1.3.2)
+        │   │   ├── UpdateDownloader.java   # (순수 자바) 인앱 APK HTTPS 스트리밍 다운로드·리다이렉트·최소 크기·ZIP 매직 검증·진행률 (v1.5.1)
+        │   │   ├── ApkProviderPaths.java   # (순수 자바) apkprovider authority·URI·고정 경로(cache/updates)·경로 이탈 방지 — 단위 테스트 대상 (v1.5.1)
+        │   │   ├── ApkFileProvider.java    # (Android) 읽기 전용 ContentProvider — content:// APK를 설치 화면에 제공 (v1.5.1)
         │   │   ├── ServerSync.java     # (순수 자바) Apps Script 요청/응답 JSON 파싱 · save_config (v1.4)
         │   │   ├── CardWidgetProvider.java # AppWidgetProvider: 히어로형 위젯 + 동적 카드 1~6장 + 컴팩트 자동 전환
         │   │   ├── CardBaseActivity.java # v1.5 공통 기반: Apps Script 동기화(add/set/save_config)·헬퍼
@@ -188,7 +194,9 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
             ├── CardItemTest.java       # 카드 모델·JSON 저장 단위 테스트 (v1.4)
             ├── MainScreenModelTest.java # v1.5 메인 히어로·빠른 입력·직접 수정 파싱 단위 테스트
             ├── ServerSyncTest.java     # Apps Script 응답·save_config·오류 문구 단위 테스트
-            └── UpdateInfoTest.java     # version.json 파싱·버전 비교·오류 JSON 단위 테스트 (v1.3.2)
+            ├── UpdateInfoTest.java     # version.json 파싱·버전 비교·오류 JSON 단위 테스트 (v1.3.2)
+            ├── ApkProviderPathsTest.java # apkprovider URI·경로 화이트리스트·경로 이탈 차단 단위 테스트 (v1.5.1)
+            └── UpdateDownloaderTest.java # 로컬 HTTP 스텁 서버로 인앱 다운로더 단위 테스트 (v1.5.1)
 ```
 
 ## 8. 빌드 설정 요약
@@ -200,7 +208,7 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
 | JDK | 17 |
 | compileSdk / targetSdk / minSdk | 34 / 34 / 26 |
 | 외부 의존성 | 없음 (AndroidX·Google Play Services 미사용) · 단위 테스트용 `junit:junit:4.13.2`만 `testImplementation`(APK 미포함) |
-| 권한 | `INTERNET` (구글 시트 CSV 불러오기용) |
+| 권한 | `INTERNET` (구글 시트 CSV·업데이트 확인·APK 다운로드용) · `REQUEST_INSTALL_PACKAGES` (v1.5.1 인앱 자동 설치용) |
 
 ## 9. v1.1 변경 사항 — 투명 글래스 스타일 · 스타일 설정 · 업데이트 확인
 
@@ -394,3 +402,35 @@ GitHub Releases API(`/releases/latest`)는 403 권한 문제로 자동 업로드
 - `gradle assembleDebug` 성공 (`app/build/outputs/apk/debug/app-debug.apk`, 약 112KB)
 - 설계·검증 이력: [`docs/v1.5-design.md`](docs/v1.5-design.md)
 - **실기기 확인 필요(자동화 불가)**: 메인에서 `+1만`/`+5만`/`직접 수정` 후 위젯 반영, `설정` 이동·`← 설정` 복귀 시 즉시 갱신, 설정 화면 스크롤 레이아웃
+
+## 16. v1.5.1 변경 사항 — 인앱 자동 설치 (브라우저 없이 앱 안에서 내려받아 바로 설치)
+
+`업데이트 확인` → 새 버전 다이얼로그 → **`다운로드 및 설치`**를 누르면 브라우저를 열지 않고, 앱 안에서 직접 새 APK를 내려받아 시스템 설치/업데이트 팝업을 바로 띄웁니다. 외부 라이브러리(AndroidX `FileProvider` 등)는 추가하지 않고 Android 표준 API만으로 만들었습니다.
+
+### 1) 자체 `ContentProvider` — `ApkFileProvider` (AndroidX FileProvider 대체)
+- `content://com.jiwon.cardwidget.apkprovider/updates/card-widget-latest.apk` → `getCacheDir()/updates/card-widget-latest.apk`
+- `openFile(uri, "r")` → `ParcelFileDescriptor.MODE_READ_ONLY`, `getType()` → `application/vnd.android.package-archive` (`"r"` 외 모드는 `SecurityException`)
+- `AndroidManifest.xml`: `<provider android:name=".ApkFileProvider" android:authorities="${applicationId}.apkprovider" android:exported="false" android:grantUriPermissions="true" />`
+- 경로 검증은 순수 자바 헬퍼 `ApkProviderPaths`에 분리 — `/updates/{이름}` 형식 강제, 파일 이름 화이트리스트(영문/숫자·`. _ -`만, `.apk`만, `..` 금지), canonical path가 `cacheDir/updates` 바로 아래인지 확인해 경로 이탈·심볼릭 링크를 차단
+
+### 2) 앱 안 다운로드 — `UpdateDownloader` + `SettingsActivity`
+- `UpdateDownloader`(순수 자바, Android 의존 없음): `HttpURLConnection`으로 **https만 허용**하고 스트리밍 다운로드, 301/302/303/307/308 리다이렉트를 직접 따라감(최대 5홉, 매 홉 https 재확인), 비정상 상태 코드는 한글 안내(404·403·기타), **최소 크기 10KB + ZIP 매직(`PK\u0003\u0004`)** 검증
+- 고정 목적지 덮어쓰기: 같은 폴더의 `card-widget-latest.apk.part`에 받아 검증을 통과하면 `Files.move(REPLACE_EXISTING …)`로 `card-widget-latest.apk`에 교체 — **`(1)` 파일을 만들지 않고**, 실패 시 기존 APK는 그대로 남김
+- 다운로드 중에는 `업데이트 확인` 버튼이 비활성화되고 글자가 진행률로 바뀜: `내려받는 중… 45% (51KB / 112KB)` (전체 크기를 모르면 `내려받는 중… 51KB`)
+- 실패 시 다이얼로그 `업데이트를 내려받지 못했어요` + 오류 안내 + **`브라우저로 열기`** 선택지(기존 `apkUrl`을 외부 브라우저로 여는 예전 방식)
+
+### 3) 설치 권한 · 시스템 설치 팝업
+- `AndroidManifest.xml`: `<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />` 추가
+- 다운로드 완료 후 Android 8.0(API 26)+ `getPackageManager().canRequestPackageInstalls()` 확인
+  - **미허용(최초 1회)**: 안내 다이얼로그 `"최초 1회 '이 출처 허용'을 켜 주시면 바로 설치창이 떠요."` + `[설정 열기]` → `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES`(`package:com.jiwon.cardwidget`) 이동 → **설정에서 돌아오면(`onResume`) 대기 중인 APK 설치를 바로 이어서 띄움** (아직 꺼져 있으면 토스트로 한 번만 안내)
+  - **허용**: `Intent(Intent.ACTION_VIEW)` + `setDataAndType(apkUri, "application/vnd.android.package-archive")` + `FLAG_GRANT_READ_URI_PERMISSION | FLAG_ACTIVITY_NEW_TASK` → 시스템 설치/업데이트 팝업
+- 새 버전 다이얼로그 문구도 `[다운로드 및 설치]`·앱 내 설치 안내로 교체
+
+### 4) 버전 · 검증
+- `app/build.gradle`: `versionCode 9` · `versionName "1.5.1"`
+- `updates/version.json`: `versionCode 9` · `versionName "1.5.1"` · `notes` 갱신 (`apkUrl` 유지, `updates/card-widget-latest.apk` 파일은 건드리지 않음 → 기존 서명 키로 별도 빌드·교체 필요)
+- 단위 테스트 **121개 전체 통과** (v1.5.0 90개 + 신규 31개: `ApkProviderPathsTest` 13 · `UpdateDownloaderTest` 18 — 로컬 HTTP 스텁 서버로 실제 스트리밍 다운로드 검증)
+- `gradle lintDebug` **0 errors** (warning 11건 — v1.5.0과 같은 기존 유형)
+- `gradle assembleDebug --offline` 성공 (`app/build/outputs/apk/debug/app-debug.apk`, 123,728바이트 ≈ 121KB — `updates/`에 복사하지 않음)
+- 설계·검증 이력: [`docs/v1.5.1-inapp-updater.md`](docs/v1.5.1-inapp-updater.md)
+- **실기기 확인 필요(자동화 불가)**: 실제 GitHub raw HTTPS 다운로드·진행률 표시, system PackageInstaller의 `content://` APK 읽기·업데이트 팝업, 최초 1회 '이 출처 허용' 설정 왕복 후 자동 설치 팝업
