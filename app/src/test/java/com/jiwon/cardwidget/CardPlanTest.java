@@ -201,4 +201,46 @@ public class CardPlanTest {
         assertEquals(100, CardPlan.heroPercent(spent, TARGETS));
         assertEquals("실적 전부 달성", CardPlan.heroSubText(spent, TARGETS));
     }
+
+    // ---------------------------------------------------------------- 2×2 미니 위젯 문구 (v1.3)
+
+    @Test
+    public void miniPillText_rankOrDone() {
+        assertEquals("1순위", CardPlan.miniPillText(new long[]{0L, 0L, 0L}, TARGETS));
+        assertEquals("1순위", CardPlan.miniPillText(new long[]{180000L, 400000L, 220000L}, TARGETS));
+        assertEquals("완료", CardPlan.miniPillText(new long[]{300000L, 400000L, 500000L}, TARGETS));
+    }
+
+    @Test
+    public void miniRemainText_manWonAndWon() {
+        assertEquals("30만 남음", CardPlan.miniRemainText(new long[]{0L, 0L, 0L}, TARGETS));
+        assertEquals("12만 남음", CardPlan.miniRemainText(new long[]{180000L, 400000L, 220000L}, TARGETS));
+        assertEquals("5,000원 남음", CardPlan.miniRemainText(new long[]{295000L, 400000L, 500000L}, TARGETS));
+        assertEquals("전부 달성", CardPlan.miniRemainText(new long[]{300000L, 400000L, 500000L}, TARGETS));
+    }
+
+    @Test
+    public void miniAmountText_compactUsedSlashTarget() {
+        assertEquals("0/30만", CardPlan.miniAmountText(0L, 300000L));
+        assertEquals("18/30만", CardPlan.miniAmountText(180000L, 300000L));
+        assertEquals("30/30만", CardPlan.miniAmountText(300000L, 300000L));
+        assertEquals("12.5/30만", CardPlan.miniAmountText(125000L, 300000L));
+    }
+
+    @Test
+    public void shortName_stripsCardSuffix() {
+        assertEquals("우리", CardPlan.shortName("우리카드"));
+        assertEquals("롯데", CardPlan.shortName("롯데카드"));
+        assertEquals("하나", CardPlan.shortName("하나카드"));
+        assertEquals("우리", CardPlan.shortName("  우리카드  "));
+        assertEquals("카드", CardPlan.shortName("카드"));
+        assertEquals("", CardPlan.shortName(null));
+    }
+
+    @Test
+    public void orderTitleCompact_omitsPrefixForNarrowWidth() {
+        assertEquals("전환: 쿠팡와우카드", CardPlan.orderTitleCompact("쿠팡와우카드"));
+        assertEquals("전환: 쿠팡와우카드", CardPlan.orderTitleCompact("   "));
+        assertEquals("전체 순서 · 전환: 쿠팡와우카드", CardPlan.orderTitle("쿠팡와우카드"));
+    }
 }

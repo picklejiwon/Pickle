@@ -6,11 +6,12 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
 import android.view.View;
 import android.widget.RemoteViews;
 
 /**
- * 홈화면 위젯(4×2) — v1.2 시안 3 · 큰 히어로 강조형.
+ * 홈화면 위젯(기본 4×2, 리사이즈 가능) — v1.2 시안 3 · 큰 히어로 강조형 + v1.3 컴팩트(2×2) 자동 전환.
  *
  * <p>위에서 아래로:</p>
  * <ol>
@@ -25,12 +26,25 @@ import android.widget.RemoteViews;
  * <p>3장 전부 달성 상태에서는 히어로 패널에 은은한 초록 틴트 + 초록 테두리(w_hero_tint)가 켜지고
  * 라벨·카드명·보조 문구·히어로 바·알약이 초록 계열로 바뀐다.</p>
  *
+ * <p>v1.3 — <b>가로로 좁아지면 컴팩트(2×2) 모드로 자동 전환</b>:
+ * 위젯 옵션 {@link AppWidgetManager#OPTION_APPWIDGET_MIN_WIDTH}가 230dp 미만이면(손가락으로 2칸까지
+ * 줄였을 때 등) {@code widget_card_compact} 레이아웃을 쓴다. 디자인 톤(글래스 배경·히어로·구분선·3줄 목록)은
+ * 그대로 두고 글자·여백만 줄이며, 라벨 `지금 쿠팡` · 알약 `1순위`/`완료` · 보조 `12만 남음` ·
+ * 소제목 `전환: {전환카드명}` · 목록 `우리` | 바 | `18/30만` | `추천`/`달성`/`대기`로 바꾼다.
+ * 130dp 미만으로 더 좁아지면 목록의 상태 글자만 숨기고 바·금액 색으로 구분한다.
+ * 리사이즈는 {@link #onAppWidgetOptionsChanged}로 즉시 다시 그린다.</p>
+ *
  * <p>RemoteViews에서 확실히 지원되는 View(FrameLayout, LinearLayout, ImageView, TextView,
  * ProgressBar)만 사용한다. 텍스트 색·바 색은 테마(다크/라이트)에 맞춰 colors.xml의 리소스에서
  * 골라 넣고, 게이지 바는 색×테마 조합마다 ProgressBar를 겹쳐 두고 하나만 VISIBLE로 보여 준다.
  * 위젯을 탭하면 MainActivity가 열린다.</p>
  */
 public class CardWidgetProvider extends AppWidgetProvider {
+
+    /** 가로 폭이 이 값(dip) 미만이면 컴팩트(2×2) 레이아웃으로 자동 전환한다. */
+    static final int COMPACT_WIDTH_THRESHOLD_DP = 230;
+    /** 이보다 더 좁으면(110~129dp) 목록의 상태 글자를 숨기고 바·금액 색으로만 구분한다. */
+    static final int ULTRA_NARROW_THRESHOLD_DP = 130;
 
     // ---------------------------------------------------------------- 게이지 바 상태
 
@@ -69,32 +83,82 @@ public class CardWidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
+        if (appWidgetManager == null) return;
         if (appWidgetIds != null && appWidgetIds.length > 0) {
-            RemoteViews views = buildWidgetViews(context);
             for (int appWidgetId : appWidgetIds) {
-                appWidgetManager.updateAppWidget(appWidgetId, views);
+                appWidgetManager.updateAppWidget(appWidgetId,
+                        buildWidgetViews(context, readMinWidth(appWidgetManager, appWidgetId)));
             }
         } else {
             updateAllWidgets(context);
         }
     }
 
-    /** 홈화면에 놓인 이 위젯 모두를 지금 데이터로 다시 그린다. (앱에서 저장할 때·탭으로 앱이 열릴 때 호출) */
+    /**
+     * v1.3: 위젯을 손가락으로 리사이즈하면(4×2 ↔ 2×2 등) 새 폭으로 즉시 다시 그린다.
+     * 가로 폭이 230dp 미만이면 컴팩트 레이아웃, 아니면 기존 4×2 레이아웃.
+     */
+    @Override
+    public void onAppWidgetOptionsChanged(Context context, AppWidgetManager appWidgetManager,
+                                          int appWidgetId, Bundle newOptions) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions);
+        if (appWidgetManager == null) return;
+        int minWidth = newOptions == null
+                ? 0
+                : newOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
+        appWidgetManager.updateAppWidget(appWidgetId, buildWidgetViews(context, minWidth));
+    }
+
+    /** 홈화면에 놓인 이 위젯 모두를 지금 데이터로 다시 그린다. (앱에서 저장할 때·탭으로 앱이 열릴 때 호출)
+     *  위젯마다 현재 폭이 달라 컴팩트/4×2를 각각 골라 그린다. */
     public static void updateAllWidgets(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         if (manager == null) return;
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, CardWidgetProvider.class));
         if (ids == null || ids.length == 0) return;
-        RemoteViews views = buildWidgetViews(context);
         for (int id : ids) {
-            manager.updateAppWidget(id, views);
+            manager.updateAppWidget(id, buildWidgetViews(context, readMinWidth(manager, id)));
         }
     }
 
-    /** 현재 저장된 데이터·테마·투명도·전환 카드 이름으로 위젯 RemoteViews를 만든다. */
+    /** 위젯 옵션의 최소 가로 폭(dip)을 읽는다. 옵션이 없으면 0(넓은 모드로 간주). */
+    private static int readMinWidth(AppWidgetManager manager, int appWidgetId) {
+        try {
+            Bundle options = manager.getAppWidgetOptions(appWidgetId);
+            if (options != null) {
+                return options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
+            }
+        } catch (Exception ignored) {
+            // 옵션을 읽지 못하면 기본(넓은) 레이아웃으로 그린다.
+        }
+        return 0;
+    }
+
+    /** 가로 폭(dip)이 230dp 미만이면 컴팩트(2×2) 레이아웃 */
+    static boolean isCompactWidth(int minWidthDp) {
+        return minWidthDp > 0 && minWidthDp < COMPACT_WIDTH_THRESHOLD_DP;
+    }
+
+    /** 컴팩트 중에서도 130dp 미만이면 상태 글자를 숨긴다 */
+    static boolean isUltraNarrowWidth(int minWidthDp) {
+        return minWidthDp > 0 && minWidthDp < ULTRA_NARROW_THRESHOLD_DP;
+    }
+
+    /** 폭(dip)에 맞는 레이아웃 리소스: 좁으면 컴팩트, 넓거나 미확인이면 기존 4×2 */
+    static int layoutForWidth(int minWidthDp) {
+        return isCompactWidth(minWidthDp) ? R.layout.widget_card_compact : R.layout.widget_card;
+    }
+
     static RemoteViews buildWidgetViews(Context context) {
+        return buildWidgetViews(context, 0);
+    }
+
+    /** 현재 저장된 데이터·테마·투명도·전환 카드 이름과 위젯 폭으로 RemoteViews를 만든다. */
+    static RemoteViews buildWidgetViews(Context context, int minWidthDp) {
+        boolean compact = isCompactWidth(minWidthDp);
+        boolean ultraNarrow = isUltraNarrowWidth(minWidthDp);
         boolean dark = !CardStore.THEME_LIGHT.equals(CardStore.getWidgetTheme(context));
-        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_card);
+        RemoteViews views = new RemoteViews(context.getPackageName(), layoutForWidth(minWidthDp));
 
         // 1) 테마 — 배경 레이어·기본 글자색·구분선
         applyTheme(context, views, dark);
@@ -115,20 +179,23 @@ public class CardWidgetProvider extends AppWidgetProvider {
         String transition = CardStore.getTransitionCard(context);
         boolean allDone = CardPlan.isAllDone(spent, target);
 
-        // 4) 히어로 섹션 — "지금 쿠팡 결제 카드"
-        views.setTextViewText(R.id.w_hero_label, context.getString(R.string.widget_hero_label));
+        // 4) 히어로 섹션 — "지금 쿠팡 결제 카드" (컴팩트: "지금 쿠팡")
+        views.setTextViewText(R.id.w_hero_label,
+                context.getString(compact ? R.string.widget_hero_label_compact : R.string.widget_hero_label));
         views.setTextColor(R.id.w_hero_label, heroLabelColor(context, dark, allDone));
 
-        // 우측 알약: "{N}순위 진행중" (파랑) / "전부 달성" (초록)
-        views.setTextViewText(R.id.w_hero_pill, CardPlan.badgeText(spent, target));
+        // 우측 알약: "{N}순위 진행중" (파랑) / "전부 달성" (초록) — 컴팩트: "1순위" / "완료"
+        views.setTextViewText(R.id.w_hero_pill,
+                compact ? CardPlan.miniPillText(spent, target) : CardPlan.badgeText(spent, target));
         views.setTextColor(R.id.w_hero_pill, context.getColor(R.color.on_hero));
         views.setInt(R.id.w_hero_pill, "setBackgroundResource",
                 allDone ? R.drawable.bg_pill_green : R.drawable.bg_pill_blue);
 
-        // 큰 카드명 + 보조 문구
+        // 큰 카드명 + 보조 문구 (컴팩트: "12만 남음" / "전부 달성")
         views.setTextViewText(R.id.w_hero_name, CardPlan.heroName(spent, target, names, transition));
         views.setTextColor(R.id.w_hero_name, heroNameColor(context, dark, allDone));
-        views.setTextViewText(R.id.w_hero_sub, CardPlan.heroSubText(spent, target));
+        views.setTextViewText(R.id.w_hero_sub,
+                compact ? CardPlan.miniRemainText(spent, target) : CardPlan.heroSubText(spent, target));
         views.setTextColor(R.id.w_hero_sub, heroSubColor(context, dark, allDone));
 
         // 전부 달성 강조: 은은한 초록 틴트 + 초록 테두리 패널
@@ -144,19 +211,29 @@ public class CardWidgetProvider extends AppWidgetProvider {
         setHeroBar(views, CardPlan.heroPercent(spent, target),
                 allDone ? STATE_GREEN : STATE_BLUE, dark);
 
-        // 5) 전체 순서 목록 — "전체 순서 · 전환: {전환카드명}"
-        views.setTextViewText(R.id.w_order_title, CardPlan.orderTitle(transition));
+        // 5) 전체 순서 목록 — "전체 순서 · 전환: {전환카드명}" (컴팩트: "전체 순서 · {전환카드명}")
+        views.setTextViewText(R.id.w_order_title,
+                compact ? CardPlan.orderTitleCompact(transition) : CardPlan.orderTitle(transition));
         CardPlan.Status[] statuses = CardPlan.statuses(spent, target);
         for (int i = 0; i < CardStore.CARD_COUNT; i++) {
-            views.setTextViewText(ID_ROW_NAME[i], CardPlan.rowName(i, names[i]));
-            views.setTextViewText(ID_ROW_AMOUNT[i], CardPlan.rowAmountText(spent[i], target[i]));
+            // 컴팩트: "우리" / "18/30만" / 상태 글자(아주 좁으면 숨김 + 바·금액 색으로 구분)
+            views.setTextViewText(ID_ROW_NAME[i],
+                    compact ? CardPlan.shortName(names[i]) : CardPlan.rowName(i, names[i]));
+            views.setTextViewText(ID_ROW_AMOUNT[i],
+                    compact ? CardPlan.miniAmountText(spent[i], target[i])
+                            : CardPlan.rowAmountText(spent[i], target[i]));
             views.setTextViewText(ID_ROW_STATUS[i], CardPlan.statusLabel(statuses[i]));
             views.setTextColor(ID_ROW_STATUS[i], statusColor(context, statuses[i], dark));
+            if (compact) {
+                views.setTextColor(ID_ROW_NAME[i], statusColor(context, statuses[i], dark));
+                views.setTextColor(ID_ROW_AMOUNT[i], statusColor(context, statuses[i], dark));
+                views.setViewVisibility(ID_ROW_STATUS[i], ultraNarrow ? View.GONE : View.VISIBLE);
+            }
             setRowBar(views, ID_ROW_BAR[i], stateOf(statuses[i]),
                     CardPlan.barPercent(spent[i], target[i]), dark);
         }
 
-        // 6) 위젯을 탭하면 메인 앱(MainActivity)을 연다. (v1.1과 동일 — 열리면서 새로고침 + 위젯 즉시 갱신)
+        // 6) 위젯을 탭하면 메인 앱(MainActivity)을 연다. (열리면서 새로고침 + 위젯 즉시 갱신 + v1.3 서버 동기화)
         Intent intent = new Intent(context, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;

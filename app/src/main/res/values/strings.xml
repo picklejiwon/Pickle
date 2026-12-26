@@ -9,6 +9,8 @@
 
     <!-- 위젯 v1.2 시안 3(큰 히어로 강조형) — 레이아웃 미리보기용 기본 문구 (실제 값은 CardWidgetProvider가 채운다) -->
     <string name="widget_hero_label">지금 쿠팡 결제 카드</string>
+    <!-- v1.3 컴팩트(2×2) 모드 — 좁은 폭에서는 라벨·알약·보조 문구를 짧게 쓴다 -->
+    <string name="widget_hero_label_compact">지금 쿠팡</string>
     <string name="widget_hero_sub_sample">12만 원 더 쓰면 달성</string>
     <string name="widget_pill_sample">1순위 진행중</string>
     <string name="widget_order_sample">전체 순서 · 전환: 쿠팡와우카드</string>
@@ -18,6 +20,15 @@
     <string name="widget_row_amount_sample">18 / 30만</string>
     <string name="widget_status_sample_recommend">추천</string>
     <string name="widget_status_sample_wait">대기</string>
+
+    <!-- 위젯 v1.3 컴팩트(2×2) 모드 샘플 문구 -->
+    <string name="widget_mini_pill_sample">1순위</string>
+    <string name="widget_mini_remain_sample">30만 남음</string>
+    <string name="widget_mini_amount_sample">18/30만</string>
+    <string name="widget_row1_short_sample">우리</string>
+    <string name="widget_row2_short_sample">롯데</string>
+    <string name="widget_row3_short_sample">하나</string>
+    <string name="widget_order_sample_compact">전환: 쿠팡와우카드</string>
 
     <!-- 앱 상단 요약 카드 (v1.2) -->
     <string name="hero_label">지금 쿠팡 결제 카드</string>
@@ -44,6 +55,29 @@
     <string name="sheet_load">시트에서 불러오기</string>
     <string name="sheet_status_idle">아직 시트에서 불러온 적이 없어요. 비워 두면 앱에 입력한 값(처음엔 임시 데이터)을 그대로 씁니다.</string>
     <string name="sheet_status_loading">불러오는 중…</string>
+
+    <!-- 실시간 서버 연동 (v1.3 Apps Script) -->
+    <string name="server_title">실시간 서버 연동 (Apps Script)</string>
+    <string name="server_desc">구글 시트의 Apps Script 웹앱 주소와 보안 토큰을 넣으면 시트는 비공개로 둔 채 위젯과 양방향으로 동기화합니다. 앱을 열 때 자동으로 내려받고, +금액·직접 입력 저장은 시트에 바로 기록됩니다. 비워 두면 로컬 모드로 동작합니다.</string>
+    <string name="server_url_hint">https://script.google.com/macros/s/…/exec</string>
+    <string name="server_token_hint">보안 토큰</string>
+    <string name="server_save_sync">저장 · 동기화</string>
+    <string name="server_sync_now">지금 동기화</string>
+    <string name="server_token_show">표시</string>
+    <string name="server_token_hide">숨기기</string>
+    <string name="server_status_idle">연결 안 됨 · 로컬 모드</string>
+    <string name="server_status_syncing">동기화 중…</string>
+    <string name="server_status_pending">연결됨 · 아직 동기화 전</string>
+    <string name="server_status_done_fmt">동기화 완료 %1$s</string>
+    <string name="server_status_error_fmt">오류: %1$s</string>
+    <string name="server_url_invalid">https://script.google.com/macros/s/…/exec 같은 https 주소를 넣어 주세요.</string>
+    <string name="server_url_invalid_short">웹앱 URL이 올바르지 않아요 (https 필요)</string>
+    <string name="server_token_required">보안 토큰도 함께 넣어 주세요.</string>
+    <string name="server_local_mode_toast">웹앱 URL을 비워 로컬 모드로 전환했어요.</string>
+    <string name="server_need_config">먼저 웹앱 URL과 보안 토큰을 저장해 주세요.</string>
+    <string name="server_sync_done_toast">서버와 동기화했어요.</string>
+    <string name="server_sync_failed_fmt">동기화 실패: %1$s</string>
+    <string name="server_save_failed_fmt">서버 저장 실패: %1$s</string>
 
     <string name="reset">초기화</string>
     <string name="reset_title">초기화</string>

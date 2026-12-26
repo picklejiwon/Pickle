@@ -182,7 +182,7 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
 ### 쿠팡 결제 추천 순서 (신규 기능)
 - 순서: **우리카드(목표 30만) → 롯데카드(40만) → 하나카드(50만) → 3장 전부 달성 시 전환 카드**
 - **지금 쿠팡 결제 카드** = 순서대로 보았을 때 첫 번째 미달성 카드. 3장을 모두 달성하면 앱에서 정한 **전환 카드**(기본값 `쿠팡와우카드`)가 된다.
-- 이 로직은 Android에 의존하지 않는 순수 자바 클래스 `CardPlan.java`에 모아 두었고, 위젯과 앱 요약 카드가 같은 결과를 그대로 쓴다. (`CardPlanTest` 단위 테스트 12건)
+- 이 로직은 Android에 의존하지 않는 순수 자바 클래스 `CardPlan.java`에 모아 두었고, 위젯과 앱 요약 카드가 같은 결과를 그대로 쓴다. (`CardPlanTest` 단위 테스트 12건 → v1.3에서 17건)
 
 ### 위젯 v1.2 — 시안 3 · 큰 히어로 강조형 (`widget_card.xml`, `CardWidgetProvider.java`)
 - **히어로 섹션 (위쪽)**
@@ -209,3 +209,43 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
 - `versionCode 3` · `versionName "1.2"` · 같은 `applicationId "com.jiwon.cardwidget"` · 같은 debug 서명 키 → v1.1 위에 덮어 설치하면 저장 데이터·위젯 배치 유지.
 - 권한 변경 없음(`android.permission.INTERNET`만), `AndroidManifest.xml` 무변경.
 - v1.1에서만 쓰이던 위젯 드로어블(카드별 색 바, 반투명 뱃지, `bg_pill_hero`)은 정리하고 v1.2용 드로어블을 추가했다.
+
+## 11. v1.3 변경 사항 — Apps Script 실시간 양방향 연동 + 2×2 컴팩트 자동 전환
+
+### 1) Google Apps Script 웹앱 실시간 양방향 연동 (`ServerSync.java`, `CardStore.java`, `MainActivity.java`)
+- 구글 시트는 **비공개로 둔 채**, Apps Script 웹앱 주소(`https://script.google.com/macros/s/.../exec`)와 보안 토큰만으로 위젯 앱과 양방향 동기화합니다.
+- 서버 API 규격 (시트의 Apps Script 프로젝트에 웹앱으로 배포한 `Code.gs`):
+
+| 요청 | 형식 | 내용 |
+|---|---|---|
+| GET | `{webAppUrl}?token={token}` | 최신 상태 JSON: `{"ok":true,"month":"2026-12","updatedAt":"...","transitionCard":"쿠팡와우카드","cards":[{"key":"woori","name":"우리카드","used":180000,"goal":300000}, ...]}` |
+| POST | `{webAppUrl}` · `Content-Type: application/json` | 추가: `{"token":"...","action":"add","cardKey":"woori","amount":10000,"note":"위젯 앱 입력"}` · 정정: `{"token":"...","action":"set","cardKey":"woori","amount":250000,"note":"위젯 앱 입력"}` → 응답은 GET과 같은 최신 상태 JSON |
+
+- **POST 302 리다이렉트 처리**: Apps Script는 POST에 HTTP 302를 돌려주고, 그 목적지(`Location`)에 GET으로 다시 요청해야 결과 JSON 본문을 줍니다. `CardStore.postServerAction()`은 리다이렉트를 직접 따라가며 301/302/303은 GET으로 전환하고(본문 JSON은 유지), 307/308은 POST를 유지합니다. (`setInstanceFollowRedirects(false)` + 최대 7홉)
+- **앱 화면 「실시간 서버 연동 (Apps Script)」 섹션**:
+  - `웹앱 URL` 입력칸 · `보안 토큰` 입력칸(기본 `textPassword` 마스킹, `표시`/`숨기기` 토글로 확인 가능)
+  - `저장 · 동기화` 버튼 · `지금 동기화` 버튼 · 상태 텍스트(`연결 안 됨 · 로컬 모드` / `동기화 중…` / `연결됨 · 아직 동기화 전` / `동기화 완료 16:58` / `오류: ...`)
+- **양방향 자동 반영**:
+  - URL+토큰이 저장돼 있으면 앱을 열 때(`onResume`) · 위젯 탭으로 앱이 열릴 때 백그라운드 스레드에서 `GET` 동기화 → 성공 시 로컬 `CardStore`(사용액·목표·기준월) 갱신 → 앱 화면·홈화면 위젯 즉시 업데이트.
+  - `+1만/+3만/+5만/+10만` 버튼은 로컬 즉시 반영 후 백그라운드 `POST add`, 직접 금액 입력 저장은 로컬 즉시 반영 후 백그라운드 `POST set` → 응답으로 받은 최신 상태 JSON으로 다시 맞춥니다.
+  - 요청은 단일 백그라운드 실행기로 직렬 처리해 빠르게 연달아 눌러도 보낸 순서대로 반영됩니다.
+  - URL이 비어 있으면 기존처럼 **100% 로컬 모드**로 동작합니다.
+- **저장 키(v1.3 추가)**: `server_url`, `server_token`, `server_last_sync`, `server_last_error`. 데이터 출처가 서버 동기화면 앱 헤더에 `실시간 서버`로 표시됩니다(`SOURCE_SERVER = "server"`).
+- **주의**: 보안 토큰은 앱 전용 `SharedPreferences`(MODE_PRIVATE)에 저장됩니다. 토큰을 아는 사람은 시트를 읽고 쓸 수 있으니 외부에 공유하지 마세요. 서버가 돌려주는 `transitionCard`는 고정값이므로 앱에서 정한 「달성 후 전환 카드」 이름은 덮어쓰지 않습니다.
+- 서버 응답 JSON 해석은 Android 의존 없는 순수 자바 `ServerSync.java`의 작은 JSON 파서로 처리하며, `ok:false` 오류 코드(`unauthorized` · `sheet_not_found` · `invalid_card` · `invalid_action` · `zero_amount`)를 한글 문구로 바꿔 상태 표시에 보여 줍니다. (`ServerSyncTest` 단위 테스트 15건)
+
+### 2) 위젯을 2×2까지 자유롭게 리사이즈 + 컴팩트 자동 전환 (`widget_card_compact.xml`, `CardWidgetProvider.java`)
+- `res/xml/card_widget_info.xml`: `minResizeWidth 110dp` · `minResizeHeight 140dp` · `resizeMode="horizontal|vertical"` — 기본 4×2에서 손가락으로 가로 2칸(2×2)까지 줄일 수 있습니다. 위젯은 목록에 **하나**만 보입니다.
+- `CardWidgetProvider.onAppWidgetOptionsChanged()` 구현: 위젯 옵션 `OPTION_APPWIDGET_MIN_WIDTH`가 **230dp 미만**이면 컴팩트 레이아웃(`widget_card_compact.xml`), 이상이면 기존 v1.2 4×2 레이아웃(`widget_card.xml`)으로 즉시 다시 그립니다. 앱에서 데이터·스타일을 바꿀 때도 위젯마다 현재 폭을 읽어 각각 맞는 레이아웃으로 갱신합니다.
+- 디자인 톤은 v1.2와 동일(둥근 글래스 배경·투명도 `widget_alpha`·다크/라이트 테마·히어로·구분선·3줄 목록·전부 달성 초록 틴트/테두리). 좁은 폭에서는 글자·여백만 줄입니다:
+  - 라벨 `지금 쿠팡` (넓을 땐 `지금 쿠팡 결제 카드`) · 알약 `1순위` / `완료` (넓을 땐 `1순위 진행중` / `전부 달성`)
+  - 큰 카드명 `우리카드` / 전부 달성 시 `쿠팡와우카드` (autoSize 14~22sp, 넓을 땐 26sp) + 보조 문구 `12만 남음` / `전부 달성` (카드명 아래 작은 글씨)
+  - 히어로 바(미달성 파랑 / 전부 달성 초록 100%) · 구분선 · 소제목 `전환: 쿠팡와우카드`
+  - 목록 3줄: `우리` | 게이지 바 5dp | `18/30만` | `추천`/`달성`/`대기` (추천 파랑 · 달성 초록 · 대기 그레이, 금액도 상태 색)
+  - **130dp 미만**으로 더 좁아지면 목록의 상태 글자만 숨기고 바·금액 색으로 구분합니다.
+- 두 레이아웃은 뷰 id가 100% 같아 `CardWidgetProvider` 코드 한 벌이 그대로 채웁니다.
+
+### 버전 · 호환
+- `versionCode 4` · `versionName "1.3"` · 같은 `applicationId "com.jiwon.cardwidget"` · 같은 debug 서명 키 → v1.2 위에 덮어 설치하면 저장 데이터·위젯 배치 유지.
+- 권한 변경 없음(`android.permission.INTERNET`만), 새 컴포넌트(리시버 등) 추가 없음 — `AndroidManifest.xml`은 v1.2와 동일.
+- 하단 버전 표시 `v1.3 (build 4)`, `업데이트 확인`, 투명도/테마, `달성 후 전환 카드`, 구글 시트 CSV 연동 등 기존 기능 모두 유지.

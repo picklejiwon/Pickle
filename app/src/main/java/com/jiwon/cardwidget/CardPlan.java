@@ -116,6 +116,43 @@ public final class CardPlan {
         return manNumber(remain) + "만 원 더 쓰면 달성";
     }
 
+    // ---------------------------------------------------------------- 2×2 미니 위젯 문구 (v1.3)
+
+    /** 2×2 미니 위젯 상단 작은 알약: 미달성이 있으면 "1순위", 전부 달성하면 "완료" */
+    public static String miniPillText(long[] spent, long[] target) {
+        return isAllDone(spent, target) ? "완료" : "1순위";
+    }
+
+    /**
+     * 2×2 미니 위젯 상단 우측 문구: "12만 남음" / 전부 달성 시 "전부 달성".
+     * 1만 원 미만은 "5,000원 남음"처럼 원 단위로 표시한다.
+     */
+    public static String miniRemainText(long[] spent, long[] target) {
+        int index = firstUnmetIndex(spent, target);
+        if (index < 0) return "전부 달성";
+        long remain = Math.max(0L, target[index] - spent[index]);
+        if (remain < 10000L) {
+            return String.format(Locale.KOREA, "%,d원 남음", remain);
+        }
+        return manNumber(remain) + "만 남음";
+    }
+
+    /** 2×2 미니 위젯 각 줄의 금액: "18/30만" · "0/30만" · "30/30만" */
+    public static String miniAmountText(long spent, long target) {
+        return manNumber(spent) + "/" + manNumber(target) + "만";
+    }
+
+    /** 2×2 미니 위젯 각 줄의 짧은 이름: "우리카드" → "우리" */
+    public static String shortName(String cardName) {
+        if (cardName == null) return "";
+        String trimmed = cardName.trim();
+        if (trimmed.endsWith("카드") && trimmed.length() > 2) {
+            String shortName = trimmed.substring(0, trimmed.length() - 2).trim();
+            if (!shortName.isEmpty()) return shortName;
+        }
+        return trimmed;
+    }
+
     /**
      * 히어로 진행률: 추천 카드의 진행률(미달성이면 99를 넘지 않음), 3장 전부 달성하면 100.
      */
@@ -164,6 +201,11 @@ public final class CardPlan {
     /** 소제목: "전체 순서 · 전환: 쿠팡와우카드" */
     public static String orderTitle(String transitionName) {
         return "전체 순서 · 전환: " + normalizeTransitionName(transitionName);
+    }
+
+    /** v1.3 컴팩트(2×2) 위젯 소제목: "전환: 쿠팡와우카드" (좁은 폭에서도 잘리지 않게 짧게) */
+    public static String orderTitleCompact(String transitionName) {
+        return "전환: " + normalizeTransitionName(transitionName);
     }
 
     /** 전환 규칙 한 줄: "우리카드 → 롯데카드 → 하나카드 → 쿠팡와우카드" */

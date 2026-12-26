@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- v1.3: 기본 4×2 — 손가락으로 가로 2칸(2×2)·세로로 자유롭게 리사이즈 가능.
+     폭이 230dp 미만으로 좁아지면 CardWidgetProvider가 컴팩트 레이아웃(widget_card_compact)으로 자동 전환한다. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="250dp"
     android:minHeight="170dp"
-    android:minResizeWidth="240dp"
-    android:minResizeHeight="160dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="140dp"
     android:targetCellWidth="4"
     android:targetCellHeight="2"
     android:updatePeriodMillis="1800000"

@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
+import android.text.method.PasswordTransformationMethod;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -23,6 +24,8 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -36,6 +39,7 @@ import java.util.regex.Pattern;
  *   <li>위젯 스타일(다크/라이트 글래스 테마, 투명도 프리셋) 즉시 적용 (v1.1)</li>
  *   <li>현재 버전 표시 · 업데이트 확인(GitHub Releases) (v1.1)</li>
  *   <li>지금 쿠팡 결제 카드 요약 카드 + 달성 후 전환 카드 이름 설정 (v1.2)</li>
+ *   <li>Apps Script 웹앱 실시간 양방향 연동 — 열 때 GET 동기화, +금액·직접 입력 저장 시 POST (v1.3)</li>
  * </ul>
  */
 public class MainActivity extends Activity {
@@ -52,6 +56,13 @@ public class MainActivity extends Activity {
     private static final String RELEASES_LATEST_PAGE =
             "https://github.com/picklejiwon/Pickle/releases/latest";
     private static final String GITHUB_ACCEPT = "application/vnd.github+json";
+
+    /** 실시간 서버 요청 직렬화용 — 빠른 연속 입력도 보낸 순서대로 처리한다. */
+    private static final ExecutorService SYNC_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "card-server-sync");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private final List<CardUi> cardUis = new ArrayList<>();
     private final List<TextView> alphaButtons = new ArrayList<>();
@@ -70,6 +81,17 @@ public class MainActivity extends Activity {
     private EditText sheetUrl;
     private TextView btnSheetLoad;
     private TextView sheetStatus;
+
+    // v1.3: 실시간 서버 연동 (Apps Script)
+    private EditText serverUrlInput;
+    private EditText serverTokenInput;
+    private TextView btnServerSave;
+    private TextView btnServerSync;
+    private TextView btnTokenToggle;
+    private TextView serverStatus;
+    private boolean tokenVisible = false;
+    /** 진행 중인 서버 요청 수 — 0보다 크면 상태 문구를 "동기화 중…"으로 유지한다. (UI 스레드에서만 바꿈) */
+    private int pendingServerOps = 0;
 
     private TextView styleSummary;
     private TextView themeDarkBtn;
@@ -118,6 +140,8 @@ public class MainActivity extends Activity {
             long spent = CardStore.getSpent(MainActivity.this, index) + delta;
             CardStore.setSpent(MainActivity.this, index, spent);
             afterChange(CardStore.getName(index) + " +" + CardStore.formatNumber(delta) + "원 → " + CardStore.formatWon(spent));
+            // v1.3: 서버 모드면 로컬 반영 직후 시트에 추가(add)로 기록한다.
+            pushServerChange(ServerSync.ACTION_ADD, index, delta);
         }
 
         void saveTyped() {
@@ -130,6 +154,8 @@ public class MainActivity extends Activity {
             input.setText("");
             hideKeyboard(input);
             afterChange(CardStore.getName(index) + " 사용액 " + CardStore.formatWon(parsed) + " 저장");
+            // v1.3: 서버 모드면 로컬 반영 직후 시트에 정정(set)으로 기록한다.
+            pushServerChange(ServerSync.ACTION_SET, index, parsed);
         }
 
         void bind() {
@@ -194,6 +220,26 @@ public class MainActivity extends Activity {
         btnSheetLoad = findViewById(R.id.btn_sheet_load);
         sheetStatus = findViewById(R.id.sheet_status);
 
+        // 실시간 서버 연동 (v1.3)
+        serverUrlInput = findViewById(R.id.server_url);
+        serverTokenInput = findViewById(R.id.server_token);
+        btnServerSave = findViewById(R.id.btn_server_save);
+        btnServerSync = findViewById(R.id.btn_server_sync);
+        btnTokenToggle = findViewById(R.id.btn_token_toggle);
+        serverStatus = findViewById(R.id.server_status);
+        serverUrlInput.setText(CardStore.getServerUrl(this));
+        serverTokenInput.setText(CardStore.getServerToken(this));
+        btnServerSave.setOnClickListener(v -> saveServerConfig());
+        btnServerSync.setOnClickListener(v -> syncFromServer(true));
+        btnTokenToggle.setOnClickListener(v -> toggleTokenVisibility());
+        serverTokenInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_GO) {
+                saveServerConfig();
+                return true;
+            }
+            return false;
+        });
+
         // 위젯 스타일 (v1.1)
         styleSummary = findViewById(R.id.style_summary);
         themeDarkBtn = findViewById(R.id.style_theme_dark);
@@ -233,8 +279,12 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshUi();
-        // 탭해서 앱이 열릴 때마다 홈화면 위젯도 현재 데이터로 새로 그린다. (v1.2 새로고침 탭 동작)
+        // 탭해서 앱이 열릴 때마다 홈화면 위젯도 현재 데이터로 새로 그린다. (v1.2 새로고침 탭 동작 → v1.3부터 4×2·2×2 둘 다)
         CardWidgetProvider.updateAllWidgets(this);
+        // v1.3: 실시간 서버가 설정돼 있으면 열 때마다 백그라운드로 GET 동기화한다. (위젯 탭 → 앱 열림 → 동기화)
+        if (CardStore.isServerConfigured(this)) {
+            syncFromServer(false);
+        }
     }
 
     // ---------------------------------------------------------------- 화면 갱신
@@ -282,6 +332,7 @@ public class MainActivity extends Activity {
         }
         sheetStatus.setText(buildSheetStatus());
         bindStyle();
+        updateServerStatus();
     }
 
     /** 달성 후 전환 카드 이름 저장 (v1.2) */
@@ -371,6 +422,192 @@ public class MainActivity extends Activity {
                 afterChange("시트에서 " + finalResult.cards + "개 카드 불러왔어요 (" + finalResult.month + ")");
             });
         }, "sheet-load").start();
+    }
+
+    // ---------------------------------------------------------------- 실시간 서버 연동 (v1.3 Apps Script)
+
+    /** 보안 토큰 입력칸 마스킹 표시/숨기기 토글 */
+    private void toggleTokenVisibility() {
+        tokenVisible = !tokenVisible;
+        if (tokenVisible) {
+            serverTokenInput.setTransformationMethod(null);
+            btnTokenToggle.setText(R.string.server_token_hide);
+        } else {
+            serverTokenInput.setTransformationMethod(PasswordTransformationMethod.getInstance());
+            btnTokenToggle.setText(R.string.server_token_show);
+        }
+        serverTokenInput.setSelection(serverTokenInput.getText().length());
+    }
+
+    /** [저장 · 동기화] — URL·토큰을 저장하고, URL이 있으면 바로 GET 동기화한다. URL이 비면 로컬 모드. */
+    private void saveServerConfig() {
+        String url = serverUrlInput.getText().toString().trim();
+        String token = serverTokenInput.getText().toString().trim();
+        if (!url.isEmpty() && !ServerSync.isValidServerUrl(url)) {
+            Toast.makeText(this, R.string.server_url_invalid, Toast.LENGTH_SHORT).show();
+            serverUrlInput.requestFocus();
+            return;
+        }
+        if (!url.isEmpty() && token.isEmpty()) {
+            Toast.makeText(this, R.string.server_token_required, Toast.LENGTH_SHORT).show();
+            serverTokenInput.requestFocus();
+            return;
+        }
+        CardStore.setServerConfig(this, url, token);
+        hideKeyboard(serverUrlInput);
+        hideKeyboard(serverTokenInput);
+        if (url.isEmpty()) {
+            updateServerStatus();
+            Toast.makeText(this, R.string.server_local_mode_toast, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        syncFromServer(true);
+    }
+
+    /**
+     * GET {webAppUrl}?token={token} 로 최신 상태를 받아 로컬 CardStore·화면·위젯(4×2·2×2)을 갱신한다.
+     * 네트워크는 단일 백그라운드 스레드(SYNC_EXECUTOR)에서 순서대로 처리한다.
+     */
+    private void syncFromServer(final boolean announce) {
+        final String url = CardStore.getServerUrl(this);
+        final String token = CardStore.getServerToken(this);
+        if (url.isEmpty() || token.isEmpty()) {
+            if (announce) {
+                Toast.makeText(this, R.string.server_need_config, Toast.LENGTH_SHORT).show();
+            }
+            updateServerStatus();
+            return;
+        }
+        if (!ServerSync.isValidServerUrl(url)) {
+            String invalid = getString(R.string.server_url_invalid_short);
+            CardStore.setServerError(this, invalid);
+            updateServerStatus();
+            if (announce) {
+                Toast.makeText(this, getString(R.string.server_sync_failed_fmt, invalid), Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        beginServerOp();
+        SYNC_EXECUTOR.execute(() -> {
+            String error = null;
+            ServerSync.ServerState state = null;
+            try {
+                String json = CardStore.fetchServerState(url, token);
+                state = ServerSync.parseState(json);
+            } catch (Exception e) {
+                error = errorMessage(e);
+            }
+            final String finalError = error;
+            final ServerSync.ServerState finalState = state;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (finalError != null) {
+                    CardStore.setServerError(MainActivity.this, finalError);
+                    endServerOp();
+                    if (announce) {
+                        Toast.makeText(MainActivity.this,
+                                getString(R.string.server_sync_failed_fmt, finalError), Toast.LENGTH_LONG).show();
+                    }
+                    return;
+                }
+                applyServerState(finalState);
+                endServerOp();
+                if (announce) {
+                    Toast.makeText(MainActivity.this, R.string.server_sync_done_toast, Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
+    }
+
+    /**
+     * +금액 버튼(add)이나 직접 입력 저장(set)을 시트에 POST하고, 응답으로 받은 최신 상태로 재동기화한다.
+     * 로컬 반영은 호출 전에 이미 끝나 있다. 서버 모드가 아니면 아무 일도 하지 않는다.
+     */
+    private void pushServerChange(String action, int cardIndex, long amount) {
+        if (!CardStore.isServerConfigured(this)) return;
+        final String url = CardStore.getServerUrl(this);
+        final String token = CardStore.getServerToken(this);
+        final String cardKey = ServerSync.keyForIndex(cardIndex);
+        if (cardKey.isEmpty()) return;
+        final String body = ServerSync.buildActionJson(token, action, cardKey, amount, ServerSync.DEFAULT_NOTE);
+        beginServerOp();
+        SYNC_EXECUTOR.execute(() -> {
+            String error = null;
+            ServerSync.ServerState state = null;
+            try {
+                String json = CardStore.postServerAction(url, body);
+                state = ServerSync.parseState(json);
+            } catch (Exception e) {
+                error = errorMessage(e);
+            }
+            final String finalError = error;
+            final ServerSync.ServerState finalState = state;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (finalError != null) {
+                    CardStore.setServerError(MainActivity.this, finalError);
+                    endServerOp();
+                    Toast.makeText(MainActivity.this,
+                            getString(R.string.server_save_failed_fmt, finalError), Toast.LENGTH_LONG).show();
+                    return;
+                }
+                // 응답은 GET과 같은 최신 상태 JSON — 서버 기준으로 다시 맞춘다.
+                applyServerState(finalState);
+                endServerOp();
+            });
+        });
+    }
+
+    /** 서버 상태를 로컬에 저장하고 화면·위젯(4×2·2×2)을 바로 갱신한다. */
+    private void applyServerState(ServerSync.ServerState state) {
+        CardStore.applyServerState(this, state);
+        refreshUi();
+        CardWidgetProvider.updateAllWidgets(this);
+    }
+
+    private void beginServerOp() {
+        pendingServerOps++;
+        serverStatus.setText(R.string.server_status_syncing);
+    }
+
+    private void endServerOp() {
+        if (pendingServerOps > 0) pendingServerOps--;
+        updateServerStatus();
+    }
+
+    /**
+     * 상태 문구: 연결 안 됨 · 로컬 모드 / 동기화 중… / 동기화 완료 HH:mm / 오류: …
+     */
+    private void updateServerStatus() {
+        if (pendingServerOps > 0) {
+            serverStatus.setText(R.string.server_status_syncing);
+            return;
+        }
+        if (!CardStore.isServerConfigured(this)) {
+            serverStatus.setText(R.string.server_status_idle);
+            return;
+        }
+        String error = CardStore.getServerError(this);
+        if (!error.isEmpty()) {
+            serverStatus.setText(getString(R.string.server_status_error_fmt, error));
+            return;
+        }
+        long last = CardStore.getServerLastSync(this);
+        if (last <= 0L) {
+            serverStatus.setText(R.string.server_status_pending);
+            return;
+        }
+        String when = new SimpleDateFormat("HH:mm", Locale.KOREA).format(new Date(last));
+        serverStatus.setText(getString(R.string.server_status_done_fmt, when));
+    }
+
+    private static String errorMessage(Throwable error) {
+        if (error == null) return "알 수 없는 오류";
+        String message = error.getMessage();
+        if (message == null || message.trim().isEmpty()) {
+            return error.getClass().getSimpleName();
+        }
+        return message;
     }
 
     // ---------------------------------------------------------------- 위젯 스타일 (v1.1)

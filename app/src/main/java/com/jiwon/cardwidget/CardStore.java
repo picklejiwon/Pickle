@@ -26,6 +26,10 @@ import java.util.Locale;
  *
  * <p>v1.2: 위젯 스타일 키(widget_alpha, widget_theme)와 함께 달성 후 전환 카드 이름
  * (transition_card, 기본 "쿠팡와우카드")을 보관한다. 기존 키는 그대로라 v1.1 데이터가 유지된다.</p>
+ *
+ * <p>v1.3: Google Apps Script 웹앱 실시간 양방향 연동 — 웹앱 URL(server_url), 보안 토큰(server_token),
+ * 마지막 동기화 시각(server_last_sync), 마지막 오류(server_last_error)를 함께 보관한다.
+ * URL·토큰이 모두 있으면 서버 모드로 GET/POST 동기화를 하고, 비어 있으면 기존처럼 100% 로컬 모드다.</p>
  */
 public final class CardStore {
 
@@ -42,6 +46,10 @@ public final class CardStore {
     private static final String KEY_WIDGET_ALPHA = "widget_alpha";
     private static final String KEY_WIDGET_THEME = "widget_theme";
     private static final String KEY_TRANSITION_CARD = "transition_card";
+    private static final String KEY_SERVER_URL = "server_url";
+    private static final String KEY_SERVER_TOKEN = "server_token";
+    private static final String KEY_SERVER_LAST_SYNC = "server_last_sync";
+    private static final String KEY_SERVER_LAST_ERROR = "server_last_error";
 
     /** 위젯 배경 투명도 기본값 (0~100, 55 = 적당히 배경화면이 비치는 반투명 글래스) */
     public static final int DEFAULT_WIDGET_ALPHA = 55;
@@ -56,6 +64,8 @@ public final class CardStore {
     public static final String SOURCE_MANUAL = "manual";
     /** 구글 시트 CSV에서 불러온 데이터 */
     public static final String SOURCE_SHEET = "sheet";
+    /** Apps Script 실시간 서버와 동기화한 데이터 (v1.3) */
+    public static final String SOURCE_SERVER = "server";
 
     private static final String[] CARD_NAMES = {"우리카드", "롯데카드", "하나카드"};
     private static final long[] DEFAULT_SPENT = {180000L, 400000L, 220000L};
@@ -89,6 +99,7 @@ public final class CardStore {
     /** 위젯 헤더용 짧은 출처 표기: 임시 / 직접 / 시트 */
     public static String sourceLabelShort(Context context) {
         String source = getSource(context);
+        if (SOURCE_SERVER.equals(source)) return "서버";
         if (SOURCE_SHEET.equals(source)) return "시트";
         if (SOURCE_MANUAL.equals(source)) return "직접";
         return "임시";
@@ -97,6 +108,7 @@ public final class CardStore {
     /** 앱 화면용 출처 표기: 임시 데이터 / 직접 입력 / 구글 시트 */
     public static String sourceLabelLong(Context context) {
         String source = getSource(context);
+        if (SOURCE_SERVER.equals(source)) return "실시간 서버";
         if (SOURCE_SHEET.equals(source)) return "구글 시트";
         if (SOURCE_MANUAL.equals(source)) return "직접 입력";
         return "임시 데이터";
@@ -177,6 +189,80 @@ public final class CardStore {
     public static void setTransitionCard(Context context, String name) {
         String clean = CardPlan.normalizeTransitionName(name);
         prefs(context).edit().putString(KEY_TRANSITION_CARD, clean).apply();
+    }
+
+    // ---------------------------------------------------------------- Apps Script 실시간 서버 (v1.3)
+
+    public static String getServerUrl(Context context) {
+        String url = prefs(context).getString(KEY_SERVER_URL, "");
+        return url == null ? "" : url.trim();
+    }
+
+    public static String getServerToken(Context context) {
+        String token = prefs(context).getString(KEY_SERVER_TOKEN, "");
+        return token == null ? "" : token.trim();
+    }
+
+    /** 웹앱 URL과 보안 토큰을 함께 저장한다. 값이 바뀌면 이전 동기화 시각·오류는 지운다. */
+    public static void setServerConfig(Context context, String url, String token) {
+        String cleanUrl = url == null ? "" : url.trim();
+        String cleanToken = token == null ? "" : token.trim();
+        boolean changed = !cleanUrl.equals(getServerUrl(context))
+                || !cleanToken.equals(getServerToken(context));
+        SharedPreferences.Editor editor = prefs(context).edit();
+        editor.putString(KEY_SERVER_URL, cleanUrl);
+        editor.putString(KEY_SERVER_TOKEN, cleanToken);
+        if (changed) {
+            editor.remove(KEY_SERVER_LAST_SYNC);
+            editor.remove(KEY_SERVER_LAST_ERROR);
+        }
+        editor.apply();
+    }
+
+    /** 웹앱 URL과 보안 토큰이 모두 있어 실시간 서버 모드로 동작하는지 */
+    public static boolean isServerConfigured(Context context) {
+        return !getServerUrl(context).isEmpty() && !getServerToken(context).isEmpty();
+    }
+
+    public static long getServerLastSync(Context context) {
+        return prefs(context).getLong(KEY_SERVER_LAST_SYNC, 0L);
+    }
+
+    public static String getServerError(Context context) {
+        String error = prefs(context).getString(KEY_SERVER_LAST_ERROR, "");
+        return error == null ? "" : error;
+    }
+
+    public static void setServerError(Context context, String message) {
+        prefs(context).edit().putString(KEY_SERVER_LAST_ERROR, message == null ? "" : message).apply();
+    }
+
+    /**
+     * 서버 상태 JSON을 해석한 결과를 로컬 저장소에 반영한다. (성공한 동기화에만 호출)
+     *
+     * <p>카드별 사용액(used)은 항상 덮어쓰고, 목표(goal)는 0보다 클 때만 덮어쓴다.
+     * 기준월도 받은 값으로 바꾼다. 전환 카드 이름은 서버가 고정값을 돌려주므로
+     * 사용자가 앱에서 정한 로컬 값(transition_card)을 덮어쓰지 않는다.</p>
+     *
+     * @return 반영한 카드 개수
+     */
+    public static int applyServerState(Context context, ServerSync.ServerState state) {
+        if (state == null) return 0;
+        SharedPreferences.Editor editor = prefs(context).edit();
+        int count = 0;
+        for (int i = 0; i < CARD_COUNT; i++) {
+            ServerSync.CardState card = state.cardForIndex(i);
+            if (card == null) continue;
+            editor.putLong(KEY_SPENT + i, Math.max(0L, card.used));
+            if (card.goal > 0L) editor.putLong(KEY_TARGET + i, card.goal);
+            count++;
+        }
+        if (!state.month.isEmpty()) editor.putString(KEY_MONTH, state.month);
+        editor.putString(KEY_SOURCE, SOURCE_SERVER);
+        editor.putLong(KEY_SERVER_LAST_SYNC, System.currentTimeMillis());
+        editor.putString(KEY_SERVER_LAST_ERROR, "");
+        editor.apply();
+        return count;
     }
 
     // ---------------------------------------------------------------- CSV 주소 / 동기화
@@ -423,6 +509,97 @@ public final class CardStore {
             super(message);
             this.code = code;
         }
+    }
+
+    // ---------------------------------------------------------------- Apps Script 서버 요청 (v1.3)
+
+    /** GET {webAppUrl}?token={token} — 현재 서버 상태 JSON을 가져온다. (백그라운드 스레드 전용) */
+    public static String fetchServerState(String webAppUrl, String token) throws IOException {
+        return fetchUrl(ServerSync.buildGetUrl(webAppUrl, token), "application/json");
+    }
+
+    /**
+     * POST {webAppUrl} (application/json) — add/set 요청을 보내고 최신 상태 JSON을 돌려받는다.
+     *
+     * <p>Google Apps Script는 POST에 HTTP 302 리다이렉트를 돌려주고, 그 목적지에 GET으로 다시 요청해야
+     * 결과 JSON 본문을 준다. 그래서 리다이렉트를 직접 따라가며 301/302/303은 GET으로 전환하고,
+     * 307/308은 POST와 본문을 유지한다. 백그라운드 스레드 전용.</p>
+     */
+    public static String postServerAction(String webAppUrl, String bodyJson) throws IOException {
+        String current = webAppUrl;
+        String method = "POST";
+        byte[] payload = bodyJson == null ? new byte[0] : bodyJson.getBytes(StandardCharsets.UTF_8);
+        for (int hop = 0; hop < 7; hop++) {
+            URL url = new URL(current);
+            String protocol = url.getProtocol();
+            if (!"https".equals(protocol) && !"http".equals(protocol)) {
+                throw new IOException("지원하지 않는 주소 형식이에요.");
+            }
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            try {
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(20000);
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) CardWidget/" + BuildConfig.VERSION_NAME);
+                conn.setRequestProperty("Accept", "application/json");
+
+                if ("POST".equals(method)) {
+                    conn.setRequestMethod("POST");
+                    conn.setDoOutput(true);
+                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    conn.setFixedLengthStreamingMode(payload.length);
+                    java.io.OutputStream out = conn.getOutputStream();
+                    try {
+                        out.write(payload);
+                        out.flush();
+                    } finally {
+                        try {
+                            out.close();
+                        } catch (IOException ignored) {
+                            // 닫기 실패는 무시
+                        }
+                    }
+                } else {
+                    conn.setRequestMethod("GET");
+                }
+
+                int code = conn.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String location = conn.getHeaderField("Location");
+                    if (location == null || location.isEmpty()) {
+                        throw new IOException("리다이렉트 주소가 비어 있어요. (HTTP " + code + ")");
+                    }
+                    current = new URL(url, location).toString();
+                    if (code != 307 && code != 308) {
+                        method = "GET";
+                    }
+                    continue;
+                }
+                if (code < 200 || code >= 300) {
+                    throw new HttpStatusException(code, "HTTP " + code);
+                }
+
+                InputStream in = conn.getInputStream();
+                try {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, read);
+                    }
+                    return new String(out.toByteArray(), StandardCharsets.UTF_8);
+                } finally {
+                    try {
+                        in.close();
+                    } catch (IOException ignored) {
+                        // 닫기 실패는 무시
+                    }
+                }
+            } finally {
+                conn.disconnect();
+            }
+        }
+        throw new IOException("리다이렉트가 너무 많아요.");
     }
 
     /**
