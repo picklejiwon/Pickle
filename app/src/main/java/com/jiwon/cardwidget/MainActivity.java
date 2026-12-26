@@ -35,6 +35,7 @@ import java.util.regex.Pattern;
  *   <li>이번 달 0으로 초기화 / 임시 데이터로 되돌리기</li>
  *   <li>위젯 스타일(다크/라이트 글래스 테마, 투명도 프리셋) 즉시 적용 (v1.1)</li>
  *   <li>현재 버전 표시 · 업데이트 확인(GitHub Releases) (v1.1)</li>
+ *   <li>지금 쿠팡 결제 카드 요약 카드 + 달성 후 전환 카드 이름 설정 (v1.2)</li>
  * </ul>
  */
 public class MainActivity extends Activity {
@@ -57,9 +58,14 @@ public class MainActivity extends Activity {
 
     private TextView metaText;
     private TextView totalPill;
-    private TextView totalRemainBig;
+    private TextView heroName;
+    private TextView heroSub;
+    private TextView heroRule;
     private TextView totalSub;
     private ProgressBar totalBar;
+
+    private EditText transitionNameInput;
+    private TextView transitionSave;
 
     private EditText sheetUrl;
     private TextView btnSheetLoad;
@@ -165,9 +171,25 @@ public class MainActivity extends Activity {
 
         metaText = findViewById(R.id.meta_text);
         totalPill = findViewById(R.id.total_pill);
-        totalRemainBig = findViewById(R.id.total_remain_big);
+        heroName = findViewById(R.id.hero_name);
+        heroSub = findViewById(R.id.hero_sub);
+        heroRule = findViewById(R.id.hero_rule);
         totalSub = findViewById(R.id.total_sub);
         totalBar = findViewById(R.id.total_bar);
+
+        // 달성 후 전환 카드 이름 (v1.2)
+        transitionNameInput = findViewById(R.id.transition_name);
+        transitionSave = findViewById(R.id.btn_transition_save);
+        transitionNameInput.setText(CardStore.getTransitionCard(this));
+        transitionSave.setOnClickListener(v -> saveTransitionName());
+        transitionNameInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_GO
+                    || actionId == EditorInfo.IME_ACTION_SEND) {
+                saveTransitionName();
+                return true;
+            }
+            return false;
+        });
         sheetUrl = findViewById(R.id.sheet_url);
         btnSheetLoad = findViewById(R.id.btn_sheet_load);
         sheetStatus = findViewById(R.id.sheet_status);
@@ -211,6 +233,8 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshUi();
+        // 탭해서 앱이 열릴 때마다 홈화면 위젯도 현재 데이터로 새로 그린다. (v1.2 새로고침 탭 동작)
+        CardWidgetProvider.updateAllWidgets(this);
     }
 
     // ---------------------------------------------------------------- 화면 갱신
@@ -218,29 +242,38 @@ public class MainActivity extends Activity {
     private void refreshUi() {
         long totalSpent = 0L;
         long totalTarget = 0L;
-        int nextIndex = -1;
+        long[] spentArr = new long[CardStore.CARD_COUNT];
+        long[] targetArr = new long[CardStore.CARD_COUNT];
+        String[] nameArr = new String[CardStore.CARD_COUNT];
         for (int i = 0; i < CardStore.CARD_COUNT; i++) {
-            long spent = CardStore.getSpent(this, i);
-            long target = CardStore.getTarget(this, i);
-            totalSpent += spent;
-            totalTarget += target;
-            if (nextIndex < 0 && spent < target) nextIndex = i;
+            spentArr[i] = CardStore.getSpent(this, i);
+            targetArr[i] = CardStore.getTarget(this, i);
+            nameArr[i] = CardStore.getName(i);
+            totalSpent += spentArr[i];
+            totalTarget += targetArr[i];
         }
 
-        long remain = Math.max(0L, totalTarget - totalSpent);
-        int percent = CardStore.percent(totalSpent, totalTarget);
-        boolean allDone = totalTarget > 0L && totalSpent >= totalTarget;
+        // 지금 쿠팡 결제 카드 (v1.2): 첫 미달성 카드, 3장 전부 달성하면 전환 카드
+        String transition = CardStore.getTransitionCard(this);
+        boolean allDone = CardPlan.isAllDone(spentArr, targetArr);
+        int heroPercent = CardPlan.heroPercent(spentArr, targetArr);
 
-        totalRemainBig.setText(CardStore.formatWon(remain));
-        totalSub.setText("사용 " + CardStore.formatWon(totalSpent) + " / 목표 " + CardStore.formatWon(totalTarget));
-        totalBar.setProgress(percent);
+        totalPill.setText(CardPlan.badgeText(spentArr, targetArr));
+        totalPill.setBackgroundResource(allDone ? R.drawable.bg_pill_green : R.drawable.bg_pill_blue);
+        heroName.setText(CardPlan.heroName(spentArr, targetArr, nameArr, transition));
+        heroName.setTextColor(getColor(allDone ? R.color.green_bright : R.color.on_hero));
+        heroSub.setText(CardPlan.heroSubText(spentArr, targetArr));
+        heroSub.setTextColor(getColor(allDone ? R.color.green_bright : R.color.hero_blue));
+
+        totalBar.setProgress(heroPercent);
         totalBar.setProgressDrawable(getDrawable(allDone ? R.drawable.progress_bar_hero_done : R.drawable.progress_bar_hero));
         tintBar(totalBar,
-                getColor(allDone ? R.color.green_bright : R.color.on_hero),
+                getColor(allDone ? R.color.green_bright : R.color.hero_blue),
                 getColor(R.color.on_hero_track));
-        totalPill.setText(allDone
-                ? getString(R.string.hero_done_pill)
-                : getString(R.string.hero_next_pill, CardStore.getName(nextIndex)));
+
+        heroRule.setText(getString(R.string.hero_rule_fmt, CardPlan.orderRule(nameArr, transition)));
+        totalSub.setText(getString(R.string.hero_total_fmt,
+                CardStore.formatWon(totalSpent), CardStore.formatWon(totalTarget)));
 
         metaText.setText(CardStore.getMonth(this) + " · " + CardStore.sourceLabelLong(this));
 
@@ -249,6 +282,20 @@ public class MainActivity extends Activity {
         }
         sheetStatus.setText(buildSheetStatus());
         bindStyle();
+    }
+
+    /** 달성 후 전환 카드 이름 저장 (v1.2) */
+    private void saveTransitionName() {
+        String raw = transitionNameInput.getText().toString().trim();
+        if (raw.isEmpty()) {
+            Toast.makeText(this, "전환 카드 이름을 입력해 주세요.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String clean = CardPlan.normalizeTransitionName(raw);
+        CardStore.setTransitionCard(this, clean);
+        transitionNameInput.setText(clean);
+        hideKeyboard(transitionNameInput);
+        afterChange("달성 후 전환 카드: " + clean);
     }
 
     /** 어느 한 곳이 바뀌면 화면·위젯을 함께 갱신하고 토스트를 띄운다. */

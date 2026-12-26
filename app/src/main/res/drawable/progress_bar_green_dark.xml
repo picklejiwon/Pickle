@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 위젯 게이지 바(라이트 · 합계 다크) — 캡슐형 둥근 양끝 -->
+<!-- v1.2 게이지 바(캡슐형 둥근 양끝) — 색 변형: green_dark -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@android:id/background">
         <shape android:shape="rectangle">
-            <solid android:color="#1F000000" />
+            <solid android:color="@color/w_track_dark" />
             <corners android:radius="99dp" />
         </shape>
     </item>
     <item android:id="@android:id/progress">
         <clip>
             <shape android:shape="rectangle">
-                <solid android:color="#111214" />
+                <solid android:color="@color/w_bar_green_dark" />
                 <corners android:radius="99dp" />
             </shape>
         </clip>

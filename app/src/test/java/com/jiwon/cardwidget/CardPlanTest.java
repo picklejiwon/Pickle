@@ -1,0 +1,204 @@
+package com.jiwon.cardwidget;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+/**
+ * 쿠팡 추천 순서(전환 로직) 단위 테스트 — 순수 자바 {@link CardPlan} 검증.
+ *
+ * <p>기준 목표: 우리 30만 · 롯데 40만 · 하나 50만 / 전환 카드 기본값 "쿠팡와우카드".</p>
+ */
+public class CardPlanTest {
+
+    private static final long[] TARGETS = {300000L, 400000L, 500000L};
+    private static final String[] NAMES = {"우리카드", "롯데카드", "하나카드"};
+    private static final String TRANSITION = CardPlan.DEFAULT_TRANSITION_NAME; // "쿠팡와우카드"
+
+    // ---------------------------------------------------------------- 월초 0원
+
+    @Test
+    public void monthStart_zeroSpent_heroShowsWooriAndZeroBar() {
+        long[] spent = {0L, 0L, 0L};
+
+        assertEquals(0, CardPlan.firstUnmetIndex(spent, TARGETS));
+        assertFalse(CardPlan.isAllDone(spent, TARGETS));
+        assertEquals(1, CardPlan.rank(spent, TARGETS));
+        assertEquals("우리카드", CardPlan.heroName(spent, TARGETS, NAMES, TRANSITION));
+        assertEquals("1순위 진행중", CardPlan.badgeText(spent, TARGETS));
+        assertEquals("30만 원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
+        assertEquals(300000L, CardPlan.heroRemain(spent, TARGETS));
+        assertEquals(0, CardPlan.heroPercent(spent, TARGETS));
+
+        CardPlan.Status[] statuses = CardPlan.statuses(spent, TARGETS);
+        assertArrayEquals(new CardPlan.Status[]{
+                CardPlan.Status.RECOMMEND, CardPlan.Status.WAIT, CardPlan.Status.WAIT}, statuses);
+        assertEquals("추천", CardPlan.statusLabel(statuses[0]));
+        assertEquals("대기", CardPlan.statusLabel(statuses[1]));
+        assertEquals("대기", CardPlan.statusLabel(statuses[2]));
+
+        assertEquals("0 / 30만", CardPlan.rowAmountText(spent[0], TARGETS[0]));
+        assertEquals("0 / 40만", CardPlan.rowAmountText(spent[1], TARGETS[1]));
+        assertEquals("0 / 50만", CardPlan.rowAmountText(spent[2], TARGETS[2]));
+        assertEquals(0, CardPlan.barPercent(spent[0], TARGETS[0]));
+    }
+
+    // ---------------------------------------------------------------- 일부 달성
+
+    @Test
+    public void inProgress_recommendsFirstUnmetCard() {
+        long[] spent = {180000L, 400000L, 220000L}; // 기본 임시 데이터
+
+        assertEquals(0, CardPlan.firstUnmetIndex(spent, TARGETS));
+        assertEquals("우리카드", CardPlan.heroName(spent, TARGETS, NAMES, TRANSITION));
+        assertEquals("1순위 진행중", CardPlan.badgeText(spent, TARGETS));
+        assertEquals("12만 원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
+        assertEquals(120000L, CardPlan.heroRemain(spent, TARGETS));
+        assertEquals(60, CardPlan.heroPercent(spent, TARGETS));
+
+        CardPlan.Status[] statuses = CardPlan.statuses(spent, TARGETS);
+        assertArrayEquals(new CardPlan.Status[]{
+                CardPlan.Status.RECOMMEND, CardPlan.Status.DONE, CardPlan.Status.WAIT}, statuses);
+        assertEquals("추천", CardPlan.statusLabel(statuses[0]));
+        assertEquals("달성", CardPlan.statusLabel(statuses[1]));
+        assertEquals("대기", CardPlan.statusLabel(statuses[2]));
+
+        assertEquals("1. 우리카드", CardPlan.rowName(0, NAMES[0]));
+        assertEquals("2. 롯데카드", CardPlan.rowName(1, NAMES[1]));
+        assertEquals("3. 하나카드", CardPlan.rowName(2, NAMES[2]));
+        assertEquals("18 / 30만", CardPlan.rowAmountText(spent[0], TARGETS[0]));
+        assertEquals("40 / 40만", CardPlan.rowAmountText(spent[1], TARGETS[1]));
+        assertEquals("22 / 50만", CardPlan.rowAmountText(spent[2], TARGETS[2]));
+        assertEquals(60, CardPlan.barPercent(spent[0], TARGETS[0]));
+        assertEquals(100, CardPlan.barPercent(spent[1], TARGETS[1]));
+        assertEquals(44, CardPlan.barPercent(spent[2], TARGETS[2]));
+    }
+
+    // ---------------------------------------------------------------- 순서대로 달성
+
+    @Test
+    public void wooriDone_movesToLotte() {
+        long[] spent = {300000L, 100000L, 0L};
+
+        assertEquals(1, CardPlan.firstUnmetIndex(spent, TARGETS));
+        assertEquals("롯데카드", CardPlan.heroName(spent, TARGETS, NAMES, TRANSITION));
+        assertEquals("2순위 진행중", CardPlan.badgeText(spent, TARGETS));
+        assertEquals("30만 원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
+        assertEquals(25, CardPlan.heroPercent(spent, TARGETS));
+
+        CardPlan.Status[] statuses = CardPlan.statuses(spent, TARGETS);
+        assertArrayEquals(new CardPlan.Status[]{
+                CardPlan.Status.DONE, CardPlan.Status.RECOMMEND, CardPlan.Status.WAIT}, statuses);
+    }
+
+    @Test
+    public void wooriAndLotteDone_movesToHana() {
+        long[] spent = {350000L, 400000L, 450000L};
+
+        assertEquals(2, CardPlan.firstUnmetIndex(spent, TARGETS));
+        assertEquals("하나카드", CardPlan.heroName(spent, TARGETS, NAMES, TRANSITION));
+        assertEquals("3순위 진행중", CardPlan.badgeText(spent, TARGETS));
+        assertEquals("5만 원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
+        assertEquals(90, CardPlan.heroPercent(spent, TARGETS));
+
+        CardPlan.Status[] statuses = CardPlan.statuses(spent, TARGETS);
+        assertArrayEquals(new CardPlan.Status[]{
+                CardPlan.Status.DONE, CardPlan.Status.DONE, CardPlan.Status.RECOMMEND}, statuses);
+    }
+
+    // ---------------------------------------------------------------- 전부 달성 → 전환 카드
+
+    @Test
+    public void allDone_returnsTransitionCard() {
+        long[] spent = {300000L, 400000L, 500000L};
+
+        assertEquals(CardPlan.NO_RECOMMENDATION, CardPlan.firstUnmetIndex(spent, TARGETS));
+        assertTrue(CardPlan.isAllDone(spent, TARGETS));
+        assertEquals(0, CardPlan.rank(spent, TARGETS));
+        assertEquals("쿠팡와우카드", CardPlan.heroName(spent, TARGETS, NAMES, TRANSITION));
+        assertEquals("전부 달성", CardPlan.badgeText(spent, TARGETS));
+        assertEquals("실적 전부 달성", CardPlan.heroSubText(spent, TARGETS));
+        assertEquals(0L, CardPlan.heroRemain(spent, TARGETS));
+        assertEquals(100, CardPlan.heroPercent(spent, TARGETS));
+
+        CardPlan.Status[] statuses = CardPlan.statuses(spent, TARGETS);
+        assertArrayEquals(new CardPlan.Status[]{
+                CardPlan.Status.DONE, CardPlan.Status.DONE, CardPlan.Status.DONE}, statuses);
+        for (CardPlan.Status status : statuses) {
+            assertEquals("달성", CardPlan.statusLabel(status));
+        }
+    }
+
+    @Test
+    public void allDone_usesCustomTransitionName() {
+        long[] spent = {300000L, 400000L, 520000L}; // 목표 초과 달성도 달성으로 본다
+
+        assertEquals("KB 쿠팡와우카드",
+                CardPlan.heroName(spent, TARGETS, NAMES, "KB 쿠팡와우카드"));
+        assertEquals("전체 순서 · 전환: KB 쿠팡와우카드",
+                CardPlan.orderTitle("KB 쿠팡와우카드"));
+        assertEquals("우리카드 → 롯데카드 → 하나카드 → KB 쿠팡와우카드",
+                CardPlan.orderRule(NAMES, "KB 쿠팡와우카드"));
+        assertEquals(100, CardPlan.barPercent(520000L, TARGETS[2]));
+    }
+
+    @Test
+    public void transitionName_blankOrNull_fallsBackToDefault() {
+        assertEquals("쿠팡와우카드", CardPlan.normalizeTransitionName(null));
+        assertEquals("쿠팡와우카드", CardPlan.normalizeTransitionName(""));
+        assertEquals("쿠팡와우카드", CardPlan.normalizeTransitionName("   "));
+        assertEquals("쿠팡와우카드", CardPlan.normalizeTransitionName("  쿠팡와우카드  "));
+
+        long[] spent = {300000L, 400000L, 500000L};
+        assertEquals("쿠팡와우카드", CardPlan.heroName(spent, TARGETS, NAMES, "   "));
+    }
+
+    @Test
+    public void transitionName_tooLong_isTruncatedToMaxLength() {
+        String longName = "아주아주아주아주아주아주아주아주아주아주 긴 전환 카드 이름";
+        String normalized = CardPlan.normalizeTransitionName(longName);
+        assertEquals(CardPlan.MAX_TRANSITION_NAME_LENGTH, normalized.length());
+        assertEquals(longName.substring(0, CardPlan.MAX_TRANSITION_NAME_LENGTH).trim(), normalized);
+    }
+
+    // ---------------------------------------------------------------- 숫자 서식 · 문구
+
+    @Test
+    public void manNumber_formatsManWonWithOneDecimal() {
+        assertEquals("0", CardPlan.manNumber(0L));
+        assertEquals("18", CardPlan.manNumber(180000L));
+        assertEquals("30", CardPlan.manNumber(300000L));
+        assertEquals("12.5", CardPlan.manNumber(125000L));
+        assertEquals("6.5", CardPlan.manNumber(65000L));
+        assertEquals("1", CardPlan.manNumber(10000L));
+        assertEquals("0.5", CardPlan.manNumber(5000L));
+        assertEquals("12.3", CardPlan.manNumber(123456L)); // 만 원 미만 절사
+        assertEquals("0", CardPlan.manNumber(-100L));        // 음수는 0으로 처리
+    }
+
+    @Test
+    public void remainPhrase_underTenThousandUsesWon() {
+        assertEquals("12만 원 더 쓰면 달성", CardPlan.remainPhrase(120000L));
+        assertEquals("30만 원 더 쓰면 달성", CardPlan.remainPhrase(300000L));
+        assertEquals("5,000원 더 쓰면 달성", CardPlan.remainPhrase(5000L));
+    }
+
+    @Test
+    public void barPercent_neverShowsFullWhenNotAchieved() {
+        assertEquals(99, CardPlan.barPercent(299600L, 300000L)); // 99.87% → 99
+        assertEquals(100, CardPlan.barPercent(300000L, 300000L));
+        assertEquals(0, CardPlan.barPercent(1000L, 0L));
+        assertFalse(CardPlan.isAchieved(299600L, 300000L));
+        assertTrue(CardPlan.isAchieved(300000L, 300000L));
+    }
+
+    @Test
+    public void allDone_heroPercentIs100() {
+        long[] spent = {300000L, 400000L, 500000L};
+        assertEquals(100, CardPlan.heroPercent(spent, TARGETS));
+        assertEquals("실적 전부 달성", CardPlan.heroSubText(spent, TARGETS));
+    }
+}

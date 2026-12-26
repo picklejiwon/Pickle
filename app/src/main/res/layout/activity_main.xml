@@ -39,7 +39,7 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- 전체 요약 (히어로 카드) -->
+        <!-- 지금 쿠팡 결제 카드 (v1.2 히어로 요약 카드) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -66,7 +66,9 @@
                     android:id="@+id/total_pill"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_pill_hero"
+                    android:background="@drawable/bg_pill_blue"
+                    android:fontFeatureSettings="tnum"
+                    android:includeFontPadding="false"
                     android:paddingStart="10dp"
                     android:paddingTop="4dp"
                     android:paddingEnd="10dp"
@@ -77,15 +79,44 @@
             </LinearLayout>
 
             <TextView
-                android:id="@+id/total_remain_big"
-                android:layout_width="wrap_content"
+                android:id="@+id/hero_name"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
+                android:ellipsize="end"
                 android:fontFeatureSettings="tnum"
                 android:includeFontPadding="false"
+                android:maxLines="1"
                 android:textColor="@color/on_hero"
-                android:textSize="34sp"
+                android:textSize="30sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/hero_sub"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:fontFeatureSettings="tnum"
+                android:textColor="@color/on_hero_dim"
+                android:textSize="15sp" />
+
+            <ProgressBar
+                android:id="@+id/total_bar"
+                style="@android:style/Widget.Material.ProgressBar.Horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="10dp"
+                android:layout_marginTop="12dp"
+                android:max="100"
+                android:progressDrawable="@drawable/progress_bar_hero" />
+
+            <TextView
+                android:id="@+id/hero_rule"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/on_hero_dim"
+                android:textSize="12sp" />
 
             <TextView
                 android:id="@+id/total_sub"
@@ -94,16 +125,75 @@
                 android:layout_marginTop="4dp"
                 android:fontFeatureSettings="tnum"
                 android:textColor="@color/on_hero_dim"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
+        </LinearLayout>
 
-            <ProgressBar
-                android:id="@+id/total_bar"
-                style="@android:style/Widget.Material.ProgressBar.Horizontal"
+        <!-- 달성 후 전환 카드 (v1.2): 3장 모두 달성하면 안내할 카드 이름 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/transition_title"
+                android:textColor="@color/text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
                 android:layout_width="match_parent"
-                android:layout_height="8dp"
-                android:layout_marginTop="12dp"
-                android:max="100"
-                android:progressDrawable="@drawable/progress_bar_hero" />
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:lineSpacingExtra="2dp"
+                android:text="@string/transition_desc"
+                android:textColor="@color/text_quiet"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/transition_name"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_fill"
+                    android:gravity="center_vertical"
+                    android:hint="@string/transition_hint"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:maxLength="20"
+                    android:maxLines="1"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_faint"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/btn_transition_save"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_btn_key"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingStart="18dp"
+                    android:paddingEnd="18dp"
+                    android:text="@string/transition_save"
+                    android:textColor="@color/on_hero"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- 카드별 편집 블록 3개가 코드로 이 컨테이너에 추가됩니다 -->
@@ -393,7 +483,7 @@
             android:textColor="@color/text_faint"
             android:textSize="11sp" />
 
-        <!-- 현재 버전 표시 (v1.1 (build 2)) -->
+        <!-- 현재 버전 표시 (v1.2 (build 3)) -->
         <TextView
             android:id="@+id/version_text"
             android:layout_width="match_parent"

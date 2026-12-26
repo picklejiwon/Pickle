@@ -17,23 +17,68 @@
     <color name="track">#E5E7EB</color>
 
     <color name="hero">#14181F</color>
+    <color name="hero_blue">#4EA8FF</color>
     <color name="on_hero">#FFFFFF</color>
     <color name="on_hero_dim">#B8FFFFFF</color>
-    <color name="on_hero_pill">#26FFFFFF</color>
     <color name="on_hero_track">#33FFFFFF</color>
 
     <color name="icon_bg">#14181F</color>
 
-    <!-- 위젯 v1.1 글래스 테마 -->
+    <!-- 위젯 v1.1/v1.2 글래스 테마 -->
     <!-- 배경 레이어(ImageView)는 아래 '베이스' 색으로 그리고, 실제 투명도는 ImageView 알파(0~255)로 조절한다 -->
     <color name="w_dark_fill">#10151F</color>
     <color name="w_dark_stroke">#2EFFFFFF</color>
     <color name="w_dark_primary">#FFFFFF</color>
-    <color name="w_dark_sub">#B8FFFFFF</color>
-    <color name="w_dark_amber">#FBBF24</color>
-    <color name="w_dark_emerald">#34D399</color>
-    <color name="w_dark_divider">#22FFFFFF</color>
+    <color name="w_dark_divider">#24FFFFFF</color>
 
     <color name="w_light_fill">#FFFFFF</color>
     <color name="w_light_stroke">#1A000000</color>
+    <color name="w_light_primary">#111214</color>
+    <color name="w_light_divider">#14000000</color>
+
+    <!-- 위젯 v1.2 시안 3(큰 히어로 강조형) — 다크 글래스 -->
+    <color name="w_dark_hero_label">#B6D4FF</color>
+    <color name="w_dark_hero_label_done">#A7F3D0</color>
+    <color name="w_dark_hero_sub">#AADAFF</color>
+    <color name="w_dark_hero_sub_done">#6EE7B7</color>
+    <color name="w_dark_hero_name_done">#F0FDF4</color>
+    <color name="w_dark_order">#93AAC9</color>
+    <color name="w_dark_row_name">#F5FAFF</color>
+    <color name="w_dark_row_amount">#CDDCF2</color>
+    <color name="w_dark_status_recommend">#70C2FF</color>
+    <color name="w_dark_status_done">#70EAB9</color>
+    <color name="w_dark_status_wait">#B6C6DC</color>
+
+    <!-- 위젯 v1.2 시안 3 — 라이트 글래스 -->
+    <color name="w_light_hero_label">#475569</color>
+    <color name="w_light_hero_label_done">#047857</color>
+    <color name="w_light_hero_sub">#1D4ED8</color>
+    <color name="w_light_hero_sub_done">#047857</color>
+    <color name="w_light_hero_name_done">#065F46</color>
+    <color name="w_light_order">#64748B</color>
+    <color name="w_light_row_name">#111214</color>
+    <color name="w_light_row_amount">#475569</color>
+    <color name="w_light_status_recommend">#2563EB</color>
+    <color name="w_light_status_done">#059669</color>
+    <color name="w_light_status_wait">#8A94A6</color>
+
+    <!-- 알약 뱃지(파랑: 순위 진행중 / 초록: 전부 달성) — 테마 공통 -->
+    <color name="w_pill_blue">#409AFD</color>
+    <color name="w_pill_green">#10B981</color>
+
+    <!-- 게이지 바 색: 추천(파랑) / 달성(초록) / 대기(그레이) -->
+    <color name="w_bar_blue_dark">#4EA8FF</color>
+    <color name="w_bar_blue_light">#2563EB</color>
+    <color name="w_bar_green_dark">#3AD698</color>
+    <color name="w_bar_green_light">#059669</color>
+    <color name="w_bar_grey_dark">#94A3B8</color>
+    <color name="w_bar_grey_light">#94A3B8</color>
+    <color name="w_track_dark">#26FFFFFF</color>
+    <color name="w_track_light">#1F000000</color>
+
+    <!-- 전부 달성 히어로 강조(은은한 초록 틴트 + 초록 테두리) -->
+    <color name="w_hero_tint_fill_dark">#3334D399</color>
+    <color name="w_hero_tint_stroke_dark">#9934D399</color>
+    <color name="w_hero_tint_fill_light">#2610B981</color>
+    <color name="w_hero_tint_stroke_light">#9910B981</color>
 </resources>

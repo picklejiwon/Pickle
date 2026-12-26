@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- v1.2 앱 히어로 진행률 바(미달성: 파랑) -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@android:id/background">
         <shape android:shape="rectangle">
@@ -9,7 +10,7 @@
     <item android:id="@android:id/progress">
         <clip>
             <shape android:shape="rectangle">
-                <solid android:color="@color/on_hero" />
+                <solid android:color="@color/hero_blue" />
                 <corners android:radius="99dp" />
             </shape>
         </clip>

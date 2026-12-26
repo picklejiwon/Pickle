@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 위젯 상태 뱃지(라이트 · 달성: 에메랄드 12% 배경) — 반투명 둥근 pill -->
+<!-- v1.2 히어로 달성 알약(초록) — "전부 달성" -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#1F10B981" />
+    <solid android:color="@color/w_pill_green" />
     <corners android:radius="999dp" />
 </shape>

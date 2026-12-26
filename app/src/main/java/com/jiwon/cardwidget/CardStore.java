@@ -23,6 +23,9 @@ import java.util.Locale;
  *
  * <p>처음 실행할 때는 임시 데이터(우리 180,000 / 롯데 400,000 / 하나 220,000,
  * 목표 300,000 / 400,000 / 500,000)가 기본값으로 보인다.</p>
+ *
+ * <p>v1.2: 위젯 스타일 키(widget_alpha, widget_theme)와 함께 달성 후 전환 카드 이름
+ * (transition_card, 기본 "쿠팡와우카드")을 보관한다. 기존 키는 그대로라 v1.1 데이터가 유지된다.</p>
  */
 public final class CardStore {
 
@@ -38,6 +41,7 @@ public final class CardStore {
     private static final String KEY_LAST_SYNC = "last_sync";
     private static final String KEY_WIDGET_ALPHA = "widget_alpha";
     private static final String KEY_WIDGET_THEME = "widget_theme";
+    private static final String KEY_TRANSITION_CARD = "transition_card";
 
     /** 위젯 배경 투명도 기본값 (0~100, 55 = 적당히 배경화면이 비치는 반투명 글래스) */
     public static final int DEFAULT_WIDGET_ALPHA = 55;
@@ -156,6 +160,23 @@ public final class CardStore {
     public static void setWidgetTheme(Context context, String theme) {
         String value = THEME_LIGHT.equals(theme) ? THEME_LIGHT : THEME_DARK;
         prefs(context).edit().putString(KEY_WIDGET_THEME, value).apply();
+    }
+
+    // ---------------------------------------------------------------- 달성 후 전환 카드 (v1.2)
+
+    /**
+     * 우리 · 롯데 · 하나 3장을 모두 달성했을 때 안내할 전환 카드 이름.
+     * 기본값은 {@link CardPlan#DEFAULT_TRANSITION_NAME} ("쿠팡와우카드").
+     */
+    public static String getTransitionCard(Context context) {
+        String saved = prefs(context).getString(KEY_TRANSITION_CARD, CardPlan.DEFAULT_TRANSITION_NAME);
+        return CardPlan.normalizeTransitionName(saved);
+    }
+
+    /** 전환 카드 이름 저장 (앞뒤 공백 제거, 빈 값은 기본값, 최대 20자) */
+    public static void setTransitionCard(Context context, String name) {
+        String clean = CardPlan.normalizeTransitionName(name);
+        prefs(context).edit().putString(KEY_TRANSITION_CARD, clean).apply();
     }
 
     // ---------------------------------------------------------------- CSV 주소 / 동기화

@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 위젯 상태 뱃지(다크 · 남은 금액: 앰버 15% 배경) — 반투명 둥근 pill -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <solid android:color="#26FBBF24" />
-    <corners android:radius="999dp" />
-</shape>

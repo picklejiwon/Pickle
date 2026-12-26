@@ -1,0 +1,217 @@
+package com.jiwon.cardwidget;
+
+import java.util.Locale;
+
+/**
+ * 쿠팡 결제 추천 순서 로직 (순수 자바 — Android 의존 없음, 단위 테스트 대상).
+ *
+ * <p>쿠팡 결제 순환 규칙:</p>
+ * <pre>
+ *   1) 우리카드  (목표 30만 원)
+ *   2) 롯데카드  (목표 40만 원)
+ *   3) 하나카드  (목표 50만 원)
+ *   4) 3장 모두 목표 달성 시 → 전환 카드 (기본값 "쿠팡와우카드", 앱에서 이름 변경 가능)
+ * </pre>
+ *
+ * <p>"지금 쿠팡 결제 카드"는 순서대로 보았을 때 <b>첫 번째 미달성 카드</b>이고,
+ * 3장 전부 달성하면 전환 카드가 된다. 위젯(시안 3 · 큰 히어로 강조형)과 앱 상단 요약 카드가
+ * 모두 이 클래스의 결과를 그대로 사용한다.</p>
+ */
+public final class CardPlan {
+
+    /** 추천 카드 없음 = 3장 전부 달성 */
+    public static final int NO_RECOMMENDATION = -1;
+
+    /** 앱에서 이름을 바꾸지 않았을 때의 전환 카드 기본 이름 */
+    public static final String DEFAULT_TRANSITION_NAME = "쿠팡와우카드";
+
+    /** 전환 카드 이름 최대 길이 (저장 시 이 길이로 자른다) */
+    public static final int MAX_TRANSITION_NAME_LENGTH = 20;
+
+    /** 아래 순서 목록 각 줄의 상태 */
+    public enum Status {
+        /** 지금 써야 할 1순위 추천 카드 */
+        RECOMMEND,
+        /** 목표 달성 */
+        DONE,
+        /** 아직 순서가 오지 않은 미달성 카드 */
+        WAIT
+    }
+
+    private CardPlan() {
+    }
+
+    // ---------------------------------------------------------------- 기본 판정
+
+    /** 목표 달성 여부: 목표가 0보다 크고 사용액이 목표 이상 */
+    public static boolean isAchieved(long spent, long target) {
+        return target > 0L && spent >= target;
+    }
+
+    /**
+     * 순서대로 보았을 때 첫 번째 미달성 카드의 인덱스 (0 = 우리, 1 = 롯데, 2 = 하나).
+     * 3장을 모두 달성했으면 {@link #NO_RECOMMENDATION}(-1)을 돌려준다.
+     */
+    public static int firstUnmetIndex(long[] spent, long[] target) {
+        int count = Math.min(spent.length, target.length);
+        for (int i = 0; i < count; i++) {
+            if (!isAchieved(spent[i], target[i])) return i;
+        }
+        return NO_RECOMMENDATION;
+    }
+
+    /** 3장 전부 달성했는지 */
+    public static boolean isAllDone(long[] spent, long[] target) {
+        return firstUnmetIndex(spent, target) == NO_RECOMMENDATION;
+    }
+
+    // ---------------------------------------------------------------- 히어로 문구
+
+    /** 추천 카드의 순위(1부터). 3장 전부 달성하면 0 */
+    public static int rank(long[] spent, long[] target) {
+        int index = firstUnmetIndex(spent, target);
+        return index < 0 ? 0 : index + 1;
+    }
+
+    /**
+     * 히어로에 크게 보여 줄 카드명.
+     * 첫 미달성 카드명, 3장 전부 달성하면 전환 카드명(기본 "쿠팡와우카드").
+     */
+    public static String heroName(long[] spent, long[] target, String[] names, String transitionName) {
+        int index = firstUnmetIndex(spent, target);
+        if (index >= 0 && index < names.length) return names[index];
+        return normalizeTransitionName(transitionName);
+    }
+
+    /** 우측 알약 뱃지 문구: "1순위 진행중" / "2순위 진행중" / "전부 달성" */
+    public static String badgeText(long[] spent, long[] target) {
+        int index = firstUnmetIndex(spent, target);
+        if (index < 0) return "전부 달성";
+        return String.format(Locale.KOREA, "%d순위 진행중", index + 1);
+    }
+
+    /** 추천 카드의 남은 금액(원). 3장 전부 달성하면 0 */
+    public static long heroRemain(long[] spent, long[] target) {
+        int index = firstUnmetIndex(spent, target);
+        if (index < 0) return 0L;
+        return Math.max(0L, target[index] - spent[index]);
+    }
+
+    /**
+     * 히어로 보조 문구.
+     * 미달성: "12만 원 더 쓰면 달성" · 전부 달성: "실적 전부 달성"
+     */
+    public static String heroSubText(long[] spent, long[] target) {
+        int index = firstUnmetIndex(spent, target);
+        if (index < 0) return "실적 전부 달성";
+        return remainPhrase(Math.max(0L, target[index] - spent[index]));
+    }
+
+    /** "30만 원 더 쓰면 달성" — 1만 원 미만은 "5,000원 더 쓰면 달성"처럼 원 단위로 표시 */
+    public static String remainPhrase(long remainWon) {
+        long remain = Math.max(0L, remainWon);
+        if (remain < 10000L) {
+            return String.format(Locale.KOREA, "%,d원 더 쓰면 달성", remain);
+        }
+        return manNumber(remain) + "만 원 더 쓰면 달성";
+    }
+
+    /**
+     * 히어로 진행률: 추천 카드의 진행률(미달성이면 99를 넘지 않음), 3장 전부 달성하면 100.
+     */
+    public static int heroPercent(long[] spent, long[] target) {
+        int index = firstUnmetIndex(spent, target);
+        if (index < 0) return 100;
+        return barPercent(spent[index], target[index]);
+    }
+
+    // ---------------------------------------------------------------- 아래 순서 목록
+
+    /** 줄별 상태 — 달성: DONE · 첫 미달성: RECOMMEND · 나머지 미달성: WAIT */
+    public static Status[] statuses(long[] spent, long[] target) {
+        int count = Math.min(spent.length, target.length);
+        int recommend = firstUnmetIndex(spent, target);
+        Status[] result = new Status[count];
+        for (int i = 0; i < count; i++) {
+            if (isAchieved(spent[i], target[i])) {
+                result[i] = Status.DONE;
+            } else if (i == recommend) {
+                result[i] = Status.RECOMMEND;
+            } else {
+                result[i] = Status.WAIT;
+            }
+        }
+        return result;
+    }
+
+    /** 상태 한글 라벨: 추천(파랑) / 달성(초록) / 대기(그레이) */
+    public static String statusLabel(Status status) {
+        if (status == Status.RECOMMEND) return "추천";
+        if (status == Status.DONE) return "달성";
+        return "대기";
+    }
+
+    /** 줄 앞에 붙는 이름: "1. 우리카드" */
+    public static String rowName(int index, String cardName) {
+        return String.format(Locale.KOREA, "%d. %s", index + 1, cardName);
+    }
+
+    /** 줄 금액: "18 / 30만" */
+    public static String rowAmountText(long spent, long target) {
+        return manNumber(spent) + " / " + manNumber(target) + "만";
+    }
+
+    /** 소제목: "전체 순서 · 전환: 쿠팡와우카드" */
+    public static String orderTitle(String transitionName) {
+        return "전체 순서 · 전환: " + normalizeTransitionName(transitionName);
+    }
+
+    /** 전환 규칙 한 줄: "우리카드 → 롯데카드 → 하나카드 → 쿠팡와우카드" */
+    public static String orderRule(String[] names, String transitionName) {
+        StringBuilder builder = new StringBuilder();
+        for (String name : names) {
+            builder.append(name).append(" → ");
+        }
+        builder.append(normalizeTransitionName(transitionName));
+        return builder.toString();
+    }
+
+    // ---------------------------------------------------------------- 숫자 서식
+
+    /**
+     * 진행률(0~100). <b>미달성 카드는 99를 넘지 않게</b> 잘라서 막대가 100% 꽉 찬 것처럼
+     * 보이는데 상태는 "추천"인 어긋남을 막는다.
+     */
+    public static int barPercent(long spent, long target) {
+        if (target <= 0L) return 0;
+        if (isAchieved(spent, target)) return 100;
+        double ratio = (spent * 100.0) / (double) target;
+        if (ratio < 0) ratio = 0;
+        int percent = (int) Math.round(ratio);
+        return Math.max(0, Math.min(99, percent));
+    }
+
+    /**
+     * 만 원 단위 숫자 (소수 한 자리, 만 원 미만 절사).
+     * 180000 → "18" · 125000 → "12.5" · 0 → "0" · 65000 → "6.5"
+     */
+    public static String manNumber(long won) {
+        if (won <= 0L) return "0";
+        long tenths = won / 1000L;   // 0.1만 = 1,000원
+        if (tenths % 10L == 0L) {
+            return String.valueOf(tenths / 10L);
+        }
+        return String.format(Locale.KOREA, "%.1f", tenths / 10.0);
+    }
+
+    /** 전환 카드 이름 정리: 비어 있으면 기본값, 너무 길면 자른다 */
+    public static String normalizeTransitionName(String raw) {
+        if (raw == null) return DEFAULT_TRANSITION_NAME;
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) return DEFAULT_TRANSITION_NAME;
+        if (trimmed.length() > MAX_TRANSITION_NAME_LENGTH) {
+            trimmed = trimmed.substring(0, MAX_TRANSITION_NAME_LENGTH).trim();
+        }
+        return trimmed.isEmpty() ? DEFAULT_TRANSITION_NAME : trimmed;
+    }
+}

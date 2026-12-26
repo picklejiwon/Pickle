@@ -1,6 +1,6 @@
 # 카드 실적 현황판 — 갤럭시 홈화면 위젯
 
-카드 3장의 **이번 달 실적 달성률**을 홈화면 위젯(4×2, 리사이즈 가능)으로 보여 주고, 앱에서 사용액을 바로 고쳐 위젯에 즉시 반영하는 아주 작은 안드로이드 앱입니다.
+카드 3장의 **이번 달 실적 달성률**을 홈화면 위젯(4×2, 리사이즈 가능)으로 보여 주고, **지금 쿠팡에서 결제해야 할 카드**(우리 → 롯데 → 하나 → 3장 전부 달성 시 전환 카드)를 큰 히어로로 강조해 주는 아주 작은 안드로이드 앱입니다. 앱에서 사용액을 바로 고치면 위젯에 즉시 반영됩니다.
 
 - 외부 라이브러리 **0개** — Android 표준 API(Java)만 사용해서 빌드 실패 요인이 거의 없습니다.
 - GitHub Actions에서 무료로 `app-debug.apk`를 자동 빌드합니다.
@@ -55,12 +55,17 @@ gradle assembleDebug
 ## 4. 홈화면에 위젯 올리기
 
 1. 홈화면 빈 곳을 길게 누르기 → **위젯** → 목록에서 **카드 실적 현황판**을 찾아 홈화면으로 끌어다 놓습니다(기본 4×2, 가로·세로 리사이즈 가능).
-2. 위젯을 탭하면 앱이 열립니다.
+2. 위젯을 탭하면 앱이 열리고, 열리면서 데이터를 새로고침해 홈화면 위젯을 다시 그립니다.
 
 ## 5. 사용법
 
 - 카드별 **+1만 / +3만 / +5만 / +10만** 버튼 또는 숫자 직접 입력 후 **저장** → SharedPreferences에 저장되고 홈화면 위젯이 **즉시** 다시 그려집니다.
-- 위젯 표시: `제목 · 기준월 · 출처(임시/직접/시트)`, 카드별 `사용액 / 목표` · `남은 금액`(달성 시 초록색 `달성`) · 진행률 바, 합계 행.
+- 위젯 표시 (v1.2 시안 3 · 큰 히어로 강조형):
+  - 히어로: `지금 쿠팡 결제 카드` · 순위 알약(`1순위 진행중` 파랑 / `전부 달성` 초록) · 큰 카드명(첫 미달성 카드명, 전부 달성 시 전환 카드명) · `12만 원 더 쓰면 달성`(전부 달성 시 `실적 전부 달성`) · 굵은 진행률 바(파랑 / 전부 달성 초록 100%).
+  - 그 아래 `전체 순서 · 전환: {전환카드명}` + 3줄 목록: `1. 우리카드` | 게이지 바 | `18 / 30만` | `추천`(파랑) / `달성`(초록) / `대기`(그레이).
+  - 3장 전부 달성하면 히어로 패널에 은은한 초록 틴트 + 초록 테두리가 켜집니다.
+  - 월초 0원이면 히어로는 `우리카드` · `30만 원 더 쓰면 달성` · 바 0%, 목록은 `1. 우리카드 추천` / `2. 롯데카드 대기` / `3. 하나카드 대기`.
+- 앱의 **달성 후 전환 카드** 입력칸에서 3장 전부 달성 시 안내할 카드 이름을 바꿀 수 있습니다(기본 `쿠팡와우카드`).
 - 위젯 자동 갱신 주기: 30분(`updatePeriodMillis=1800000`). 앱에서 저장하면 주기와 상관없이 바로 갱신됩니다.
 - **초기화** 버튼:
   - `이번 달 사용액 0으로 초기화` — 사용액만 0, 목표는 유지, 기준월을 현재 달로.
@@ -125,23 +130,27 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
 ├── settings.gradle
 ├── gradle.properties
 └── app
-    ├── build.gradle                    # compileSdk 34 / minSdk 26 / Java 17, 의존성 없음
+    ├── build.gradle                    # compileSdk 34 / minSdk 26 / Java 17, 외부 의존성 없음(테스트용 JUnit만)
     ├── proguard-rules.pro
-    └── src/main
-        ├── AndroidManifest.xml         # INTERNET 권한, MainActivity, CardWidgetProvider
-        ├── java/com/jiwon/cardwidget
-        │   ├── CardStore.java          # SharedPreferences + 기본 임시 데이터 + CSV 파싱·다운로드
-        │   ├── CardWidgetProvider.java # AppWidgetProvider: 위젯 그리기, 탭→MainActivity, 즉시 갱신
-        │   └── MainActivity.java       # 카드 3장 편집(+1/3/5/10만·직접 입력·저장), CSV URL, 초기화
-        └── res
-            ├── drawable/               # 위젯·카드 둥근 배경, 진행률 바, 뱃지, 런처 아이콘
-            ├── layout/
-            │   ├── widget_card.xml     # 홈화면 위젯(4×2) — RemoteViews 안전 View만
-            │   ├── activity_main.xml   # 메인 화면
-            │   └── item_card_editor.xml# 카드 1장 편집 블록(3번 재사용)
-            ├── mipmap-anydpi-v26/ic_launcher.xml
-            ├── values/                 # strings.xml, colors.xml, styles.xml
-            └── xml/card_widget_info.xml# 4×2, 리사이즈, updatePeriodMillis 1800000
+    └── src
+        ├── main
+        │   ├── AndroidManifest.xml     # INTERNET 권한, MainActivity, CardWidgetProvider
+        │   ├── java/com/jiwon/cardwidget
+        │   │   ├── CardStore.java      # SharedPreferences + 기본 임시 데이터 + CSV 파싱·다운로드 + 전환 카드 이름
+        │   │   ├── CardPlan.java       # (순수 자바) 쿠팡 추천 순서·추천 카드·문구·진행률 로직 — 단위 테스트 대상
+        │   │   ├── CardWidgetProvider.java # AppWidgetProvider: 시안 3 히어로형 위젯 그리기, 탭→MainActivity, 즉시 갱신
+        │   │   └── MainActivity.java   # 카드 3장 편집(+1/3/5/10만·직접 입력·저장), 쿠팡 추천 요약, 전환 카드 이름, CSV URL, 초기화
+        │   └── res
+        │       ├── drawable/           # 위젯·카드 둥근 배경, 진행률 바, 알약, 런처 아이콘
+        │       ├── layout/
+        │       │   ├── widget_card.xml     # 홈화면 위젯(4×2) — RemoteViews 안전 View만
+        │       │   ├── activity_main.xml   # 메인 화면
+        │       │   └── item_card_editor.xml# 카드 1장 편집 블록(3번 재사용)
+        │       ├── mipmap-anydpi-v26/ic_launcher.xml
+        │       ├── values/                 # strings.xml, colors.xml, styles.xml
+        │       └── xml/card_widget_info.xml# 4×2, 리사이즈, updatePeriodMillis 1800000
+        └── test/java/com/jiwon/cardwidget
+            └── CardPlanTest.java       # 전환 로직 단위 테스트(월초 0원·일부 달성·순서대로·전부 달성·서식)
 ```
 
 ## 8. 빌드 설정 요약
@@ -152,7 +161,7 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
 | Gradle | 8.7 |
 | JDK | 17 |
 | compileSdk / targetSdk / minSdk | 34 / 34 / 26 |
-| 외부 의존성 | 없음 (AndroidX·Google Play Services 미사용) |
+| 외부 의존성 | 없음 (AndroidX·Google Play Services 미사용) · 단위 테스트용 `junit:junit:4.13.2`만 `testImplementation`(APK 미포함) |
 | 권한 | `INTERNET` (구글 시트 CSV 불러오기용) |
 
 ## 9. v1.1 변경 사항 — 투명 글래스 스타일 · 스타일 설정 · 업데이트 확인
@@ -167,3 +176,36 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
   - 저장 키: `widget_alpha`(int 0~100, 기본 55), `widget_theme`(`"dark"`/`"light"`, 기본 `"dark"`)
 - **버전 표시 · 업데이트 확인**: 앱 하단에 `v1.1 (build 2)` 표시, `업데이트 확인` 버튼은 GitHub Releases API(`https://api.github.com/repos/picklejiwon/Pickle/releases/latest`)를 확인해 더 높은 버전이 있으면 안내 대화상자를 띄우고 `Intent.ACTION_VIEW`로 브라우저에서 릴리스 페이지를 엽니다. 릴리스가 없으면 `최신 버전이에요 (v1.1)` 토스트로 끝납니다. **추가 권한 없음 — `INTERNET`만 그대로 사용.**
 - **버전**: `versionCode 2` · `versionName "1.1"` · 같은 `applicationId "com.jiwon.cardwidget"` · 같은 debug 서명 키 → v1.0 위에 그대로 덮어 설치하면 저장 데이터·위젯 배치가 유지됩니다.
+
+## 10. v1.2 변경 사항 — 시안 3 · 큰 히어로 강조형 + 쿠팡 추천 순환
+
+### 쿠팡 결제 추천 순서 (신규 기능)
+- 순서: **우리카드(목표 30만) → 롯데카드(40만) → 하나카드(50만) → 3장 전부 달성 시 전환 카드**
+- **지금 쿠팡 결제 카드** = 순서대로 보았을 때 첫 번째 미달성 카드. 3장을 모두 달성하면 앱에서 정한 **전환 카드**(기본값 `쿠팡와우카드`)가 된다.
+- 이 로직은 Android에 의존하지 않는 순수 자바 클래스 `CardPlan.java`에 모아 두었고, 위젯과 앱 요약 카드가 같은 결과를 그대로 쓴다. (`CardPlanTest` 단위 테스트 12건)
+
+### 위젯 v1.2 — 시안 3 · 큰 히어로 강조형 (`widget_card.xml`, `CardWidgetProvider.java`)
+- **히어로 섹션 (위쪽)**
+  - 좌상단 라벨 `지금 쿠팡 결제 카드`, 우상단 알약 `{N}순위 진행중`(파랑 `#409AFD`) / `전부 달성`(초록 `#10B981`)
+  - 큰 카드명 26sp bold (첫 미달성 카드명, 전부 달성 시 전환 카드명 — 길면 자동 축소 14~26sp, 그래도 길면 말줄임)
+  - 보조 문구 `12만 원 더 쓰면 달성` (만 원 단위, 1만 원 미만은 `5,000원 더 쓰면 달성`) / 전부 달성 시 `실적 전부 달성`
+  - 굵은 히어로 진행률 바 9dp: 미달성 파랑 `#4EA8FF` → 전부 달성 초록 `#3AD698` 100%
+- **구분선** 1dp 반투명 (`#24FFFFFF` / 라이트 `#14000000`)
+- **전체 순서 목록 (아래쪽)**
+  - 소제목 `전체 순서 · 전환: {전환카드명}`
+  - 3줄: `{순번}. {카드명}` (76dp) | 게이지 바 5dp | `{사용} / {목표}만` (예: `18 / 30만`) | 상태 `추천`(파랑) / `달성`(초록) / `대기`(그레이)
+  - 상태 규칙: 달성한 카드 `달성` · 첫 미달성 카드 `추천` · 나머지 미달성 카드 `대기`
+  - 막대 색: 추천 파랑 · 달성 초록 · 대기 그레이. 미달성 카드는 진행률이 99%를 넘지 않게 잘라 막대가 꽉 찬 것처럼 보이지 않게 함
+- **전부 달성 상태 강조**: 히어로 패널 뒤에 은은한 초록 틴트 + 초록 테두리(`bg_hero_done_dark` / `bg_hero_done_light`, 14dp 라운드)가 켜지고, 라벨·카드명·보조 문구·알약·바·목록 상태가 모두 초록 계열로 바뀐다.
+- **기존 v1.1 유지**: 둥근 24dp 글래스 배경(`widget_bg` + `setImageAlpha`로 투명도 0/35/55/80%), 다크/라이트 글래스 테마, 위젯 탭 → MainActivity(열리면서 `onResume`에서 새로고침 + 위젯 즉시 갱신).
+- 위젯 크기 힌트: `minHeight 170dp` · `minResizeHeight 160dp` (히어로 + 3줄이 들어갈 높이), 4×2.
+
+### 앱 (`MainActivity`) 반영
+- 상단 히어로 요약 카드: `지금 쿠팡 결제 카드` 라벨 + 순위 알약(파랑/초록) + 큰 추천 카드명 + `12만 원 더 쓰면 달성` + 진행률 바(파랑→초록) + `전환 규칙: 우리카드 → 롯데카드 → 하나카드 → 쿠팡와우카드` + `전체 사용 … / 목표 …`
+- **달성 후 전환 카드** 입력칸/저장 버튼 신규: 이름을 바꾸면 `SharedPreferences`의 `transition_card` 키에 저장되고 위젯 `전체 순서 · 전환:` 표시·전부 달성 히어로·앱 요약에 즉시 반영. 기본값 `쿠팡와우카드`, 최대 20자.
+- 기존 `+1만 / +3만 / +5만 / +10만`, 직접 입력, 위젯 스타일(테마·투명도), 구글 시트 CSV, 초기화, `업데이트 확인`, 하단 `v1.2 (build 3)` 표시 유지.
+
+### 버전 · 호환
+- `versionCode 3` · `versionName "1.2"` · 같은 `applicationId "com.jiwon.cardwidget"` · 같은 debug 서명 키 → v1.1 위에 덮어 설치하면 저장 데이터·위젯 배치 유지.
+- 권한 변경 없음(`android.permission.INTERNET`만), `AndroidManifest.xml` 무변경.
+- v1.1에서만 쓰이던 위젯 드로어블(카드별 색 바, 반투명 뱃지, `bg_pill_hero`)은 정리하고 v1.2용 드로어블을 추가했다.
