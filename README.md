@@ -2,6 +2,8 @@
 
 카드 1~6장(기본 3장: 우리 → 롯데 → 하나)의 **이번 달 실적 달성률**을 홈화면 위젯(4×2, 리사이즈 가능)으로 보여 주고, **지금 쿠팡에서 결제해야 할 카드**(순서대로 첫 미달성 카드 → 모든 카드 달성 시 전환 카드)를 큰 히어로로 강조해 주는 아주 작은 안드로이드 앱입니다. 앱에서 사용액과 **카드 구성(추가·삭제·이름·목표·순서)** 을 바로 고치면 위젯에 즉시 반영되고, 서버 연동 중이면 구글 시트에도 함께 저장됩니다.
 
+**v1.5.0부터** 메인 화면은 `지금 쓸 1순위 카드` 히어로와 카드별 빠른 입력(`+1만` · `+5만` · `직접 수정`)만 남기고, 카드 관리·전환 카드·위젯 스타일·시트/서버 연결·초기화·업데이트 확인은 모두 오른쪽 위 **`설정`** 화면(`SettingsActivity`)으로 옮겼습니다.
+
 - 외부 라이브러리 **0개** — Android 표준 API(Java)만 사용해서 빌드 실패 요인이 거의 없습니다.
 - GitHub Actions에서 무료로 `app-debug.apk`를 자동 빌드합니다.
 - 앱 이름: `카드 실적 현황판` · 패키지: `com.jiwon.cardwidget`
@@ -57,9 +59,20 @@ gradle assembleDebug
 1. 홈화면 빈 곳을 길게 누르기 → **위젯** → 목록에서 **카드 실적 현황판**을 찾아 홈화면으로 끌어다 놓습니다(기본 4×2, 가로·세로 리사이즈 가능).
 2. 위젯을 탭하면 앱이 열리고, 열리면서 데이터를 새로고침해 홈화면 위젯을 다시 그립니다.
 
-## 5. 사용법
+## 5. 사용법 (v1.5.0)
 
-- 카드별 **+1만 / +3만 / +5만 / +10만** 버튼 또는 숫자 직접 입력 후 **저장** → SharedPreferences에 저장되고 홈화면 위젯이 **즉시** 다시 그려집니다.
+- **메인 화면** — 상단 바 `카드 실적 현황판` + `새로고침` + `설정`
+  - ① **지금 쓸 1순위 카드 히어로**: `추천`(또는 `전부 달성`) 배지 · 카드명 · `12.0만 원 더 쓰면 달성` · 진행률 바 · `18.0만 / 30.0만` 과 `60%` (금액은 v1.3.2와 같은 소수 첫째 자리 고정 표기)
+  - ② **카드별 빠른 입력**: 카드마다 카드명 · 상태 배지(`진행중` / `달성 완료` / `대기`) · `사용액 / 목표액` · 진행 바 · **`+1만` · `+5만` · `직접 수정`** 버튼
+    - `+1만` / `+5만` → 로컬 즉시 저장 · 홈화면 위젯 즉시 갱신 · 서버 모드면 `add` 로 기록
+    - `직접 수정` → 지금까지의 누적 사용액(원)을 입력해 저장 (`set`)
+  - `새로고침` → 화면·위젯을 다시 그리고, 서버 모드면 바로 GET 동기화합니다.
+  - `설정` → 아래 관리·설정을 모두 모은 **설정 화면**으로 이동합니다. 설정에서 돌아오면(`onResume`) 메인 화면과 위젯이 즉시 최신 상태로 갱신됩니다.
+- **설정 화면 (`← 설정`)** — 세 묶음으로 정리:
+  - **카드 관리 (추가 · 삭제 · 순서)**: 카드 추가·수정·삭제(최소 1장)·이름·목표금액·집계 키워드·순서 ▲▼ (v1.4)
+  - **전환 카드 & 위젯 스타일**: 달성 후 전환 카드 이름(기본 `쿠팡와우카드`), 위젯 테마(다크/라이트 글래스)·투명도(0/35/55/80%) — 누르는 즉시 위젯 반영
+  - **시트 연결 & 앱 관리**: 구글 시트 CSV 주소 · Apps Script 웹앱 URL·보안 토큰(저장 · 동기화 / 지금 동기화로 연결 테스트), 이번 달 사용액 초기화, 앱 업데이트 확인(현재 버전 표시)
+- 카드별 **+1만 / +5만** 버튼 또는 **직접 수정** 입력 후 저장 → SharedPreferences에 저장되고 홈화면 위젯이 **즉시** 다시 그려집니다.
 - 위젯 표시 (v1.2 시안 3 · 큰 히어로 강조형):
   - 히어로: `지금 쿠팡 결제 카드` · 순위 알약(`1순위 진행중` 파랑 / `전부 달성` 초록) · 큰 카드명(첫 미달성 카드명, 전부 달성 시 전환 카드명) · `12만 원 더 쓰면 달성`(전부 달성 시 `실적 전부 달성`) · 굵은 진행률 바(파랑 / 전부 달성 초록 100%).
   - 그 아래 `전체 순서 · 전환: {전환카드명}` + 3줄 목록: `1. 우리카드` | 게이지 바 | `18 / 30만` | `추천`(파랑) / `달성`(초록) / `대기`(그레이).
@@ -129,35 +142,41 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
 ├── build.gradle                        # 루트 (AGP 8.5.2)
 ├── settings.gradle
 ├── gradle.properties
-├── updates                           # 자동 업데이트 배포 파일 (v1.4.0)
+├── updates                           # 자동 업데이트 배포 파일 (v1.5.0)
 │   ├── version.json                  # 최신 versionCode·versionName·apkUrl·notes
 │   └── card-widget-latest.apk        # 최신 debug APK (version.json의 apkUrl이 가리키는 파일)
-├── docs                              # v1.4 작업 이력·시트 연동 규격·Apps Script
+├── docs                              # 작업 이력·시트 연동 규격·Apps Script
 │   ├── Code.gs                       # Apps Script 웹앱 v1.4 (설정·위젯·사용내역 탭, add/set/save_config)
 │   ├── v1.4-sheet-sync.md            # API·시트 구조·오류 코드·배포 순서
-│   └── v1.4-design.md                # v1.4 설계·마이그레이션·위젯·검증 이력
+│   ├── v1.4-design.md                # v1.4 설계·마이그레이션·위젯·검증 이력
+│   └── v1.5-design.md                # v1.5.0 심플 메인 + 설정 화면 분리 설계·검증 이력
 └── app
     ├── build.gradle                    # compileSdk 34 / minSdk 26 / Java 17, 외부 의존성 없음(테스트용 JUnit만)
     ├── proguard-rules.pro
     └── src
         ├── main
-        │   ├── AndroidManifest.xml     # INTERNET 권한, MainActivity, CardWidgetProvider
+        │   ├── AndroidManifest.xml     # INTERNET 권한, MainActivity(LAUNCHER), SettingsActivity, CardWidgetProvider
         │   ├── java/com/jiwon/cardwidget
         │   │   ├── CardItem.java       # (순수 자바) 카드 한 장 모델(key·name·match·goal·spent) + JSON 목록 저장 (v1.4)
         │   │   ├── CardRules.java      # (순수 자바) 카드 추가·검증·키 생성·집계 키워드 자동값 (v1.4)
         │   │   ├── CardStore.java      # SharedPreferences: cards_v2 동적 목록 + v1.3.2 자동 마이그레이션 + 서버/CSV 반영
         │   │   ├── CardPlan.java       # (순수 자바) 쿠팡 추천 순서·추천 카드·문구·진행률·위젯 표시 구간 (v1.4)
+        │   │   ├── MainScreenModel.java # (순수 자바) v1.5 메인 화면 계산 — 히어로·빠른 입력 목록·직접 수정 파싱
         │   │   ├── UpdateInfo.java     # (순수 자바) version.json 파싱·versionCode 비교·오류 안내 — 단위 테스트 대상 (v1.3.2)
         │   │   ├── ServerSync.java     # (순수 자바) Apps Script 요청/응답 JSON 파싱 · save_config (v1.4)
         │   │   ├── CardWidgetProvider.java # AppWidgetProvider: 히어로형 위젯 + 동적 카드 1~6장 + 컴팩트 자동 전환
-        │   │   └── MainActivity.java   # 카드 편집·카드 관리(추가·삭제·수정·순서)·전환 카드·CSV·서버 연동·업데이트
+        │   │   ├── CardBaseActivity.java # v1.5 공통 기반: Apps Script 동기화(add/set/save_config)·헬퍼
+        │   │   ├── MainActivity.java   # v1.5 메인: 히어로 · 카드별 빠른 입력(+1만/+5만/직접 수정) · 새로고침 · 설정 이동
+        │   │   └── SettingsActivity.java # v1.5 설정: 카드 관리·전환 카드·위젯 스타일·시트/서버 연결·초기화·업데이트
         │   └── res
-        │       ├── drawable/           # 위젯·카드 둥근 배경, 진행률 바, 알약, 런처 아이콘
+        │       ├── drawable/           # 위젯·카드 둥근 배경, 진행률 바, 알약, 상태 배지, 런처 아이콘
         │       ├── layout/
         │       │   ├── widget_card.xml           # 홈화면 위젯(4×2) — 행 슬롯 6개
         │       │   ├── widget_card_compact.xml   # 2×2 컴팩트 — 행 슬롯 6개
-        │       │   ├── activity_main.xml         # 메인 화면 (카드 관리 섹션 포함)
-        │       │   ├── item_card_editor.xml      # 카드 1장 편집 블록(카드 수만큼 재사용)
+        │       │   ├── activity_main.xml         # v1.5 메인 화면 (히어로 + 빠른 입력만)
+        │       │   ├── activity_settings.xml     # v1.5 설정 화면 (세 묶음: 카드 관리 · 전환/스타일 · 시트/앱)
+        │       │   ├── item_card_editor.xml      # v1.5 카드 1장 빠른 입력 블록(+1만·+5만·직접 수정)
+        │       │   ├── dialog_amount_edit.xml    # v1.5 직접 수정 대화상자
         │       │   ├── item_card_manager.xml     # 카드 관리 한 줄(▲▼·수정·삭제) (v1.4)
         │       │   └── dialog_card_edit.xml      # 카드 추가·수정 대화상자 (v1.4)
         │       ├── mipmap-anydpi-v26/ic_launcher.xml
@@ -167,6 +186,7 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
             ├── CardPlanTest.java       # 추천 순서·문구·동적 카드 수·표시 구간 단위 테스트
             ├── CardRulesTest.java      # 카드 규칙·검증·키 생성 단위 테스트 (v1.4)
             ├── CardItemTest.java       # 카드 모델·JSON 저장 단위 테스트 (v1.4)
+            ├── MainScreenModelTest.java # v1.5 메인 히어로·빠른 입력·직접 수정 파싱 단위 테스트
             ├── ServerSyncTest.java     # Apps Script 응답·save_config·오류 문구 단위 테스트
             └── UpdateInfoTest.java     # version.json 파싱·버전 비교·오류 JSON 단위 테스트 (v1.3.2)
 ```
@@ -340,3 +360,37 @@ GitHub Releases API(`/releases/latest`)는 403 권한 문제로 자동 업로드
 - `versionCode 7` · `versionName "1.4.0"` · 같은 `applicationId` · 같은 debug 서명 키 → 기존 앱 위에 덮어 설치하면 저장 데이터·위젯 배치 유지(첫 실행 시 자동 마이그레이션).
 - 단위 테스트 **76개** — `CardItemTest`·`CardRulesTest` 신규, `CardPlanTest`·`ServerSyncTest` 확장. `ci/build-apk.yml` 에 `gradle testDebugUnitTest` 단계를 추가했습니다.
 - `updates/version.json` → `versionCode 7`, `1.4.0`, `updates/card-widget-latest.apk` 도 이 버전 빌드로 교체합니다.
+
+## 15. v1.5.0 변경 사항 — 심플 메인 + ⚙️ 설정 화면 분리 (시안 A · 초심플 빠른 입력형)
+
+사용자가 고른 **시안 A(초심플 빠른 입력형)**: 메인 화면은 히어로와 카드별 빠른 입력만 남기고, 나머지 관리·설정은 모두 `⚙️ 설정` 화면으로 분리했습니다. (기존 저장 키·위젯·서버 규격 변경 없음 — 그대로 덮어 설치)
+
+### 1) 메인 화면 (`MainActivity`, `activity_main.xml`, `item_card_editor.xml`, `dialog_amount_edit.xml`)
+- **상단 바**: `카드 실적 현황판` + `새로고침` + `설정` 버튼
+  - `새로고침` → 화면·위젯을 다시 그리고, 서버 모드면 GET 동기화(`동기화 중…` → 완료/오류 토스트), 로컬 모드면 `새로고침했어요.` 토스트
+  - `설정` → `SettingsActivity` 열기
+- **① 지금 쓸 1순위 카드 히어로**: `추천`(파랑) / `전부 달성`(초록) 배지 · 카드명 · `12.0만 원 더 쓰면 달성`(전부 달성 시 `실적 전부 달성`) · 진행률 바 · `18.0만 / 30.0만` 과 `60%` — 금액은 v1.3.2/v1.4.0 포맷(만 원 단위 소수 첫째 자리 고정, 반올림) 유지
+- **② 카드별 빠른 입력**: 카드마다 카드명 · 상태 배지(`진행중` 파랑 / `달성 완료` 초록 / `대기` 그레이) · `사용액 / 목표액`(예: `17.3만 / 30.0만`) · 진행 바(추천 파랑 · 달성 초록 · 대기 그레이) · **`+1만` · `+5만` · `직접 수정`** 버튼만 남김
+  - `+1만`(10,000원) · `+5만`(50,000원) → 로컬 즉시 저장 + 위젯 즉시 갱신 + 서버 모드면 `POST add`
+  - `직접 수정` → 현재 누적 사용액이 채워진 입력 대화상자(`dialog_amount_edit.xml`, 숫자만) → 저장 시 로컬 저장 + `POST set`
+- **메인에서 제거(→ 설정 화면으로 이동)**: 카드 관리(추가/삭제/수정/순서), 전환 카드, 위젯 테마·투명도, 구글 시트 CSV, Apps Script 서버 연결, 이번 달 초기화, 앱 업데이트 확인, 버전 표시
+- `MainScreenModel`(순수 자바)이 히어로·빠른 입력 목록·직접 수정 파싱을 계산합니다. (`MainScreenModelTest` 14건)
+
+### 2) 설정 화면 (`SettingsActivity`, `activity_settings.xml`, `AndroidManifest.xml`)
+- 상단 `← 설정`(뒤로가기) + 세 묶음:
+  - **카드 관리 (추가 · 삭제 · 순서)** — v1.4의 카드 추가·수정(이름·목표금액·집계 키워드)·삭제(최소 1장)·순서 ▲▼ 를 그대로 이동. 변경 시 위젯 즉시 갱신 + 서버 모드면 `save_config`
+  - **전환 카드 & 위젯 스타일** — 달성 후 전환 카드 이름 저장(서버 모드면 `save_config`), 위젯 테마(다크/라이트 글래스)·투명도(0/35/55/80%) 즉시 적용
+  - **시트 연결 & 앱 관리** — 구글 시트 CSV 주소 저장·불러오기, Apps Script 웹앱 URL·보안 토큰 저장 · 동기화 / `지금 동기화`(연결 테스트) · 상태 문구, 이번 달 사용액 초기화(0으로/임시 데이터), 앱 업데이트 확인(`updates/version.json`), 현재 버전 표시
+- **상태 동기화**: `MainActivity`와 `SettingsActivity`가 `CardBaseActivity`(공통 기반)의 Apps Script 동기화(`add` · `set` · `save_config` · GET)와 위젯 갱신을 함께 씁니다.
+  - 설정에서 바꾸고 `← 설정`으로 돌아오면 `MainActivity.onResume()`이 `refreshUi()` + `CardWidgetProvider.updateAllWidgets()`로 **메인 화면·위젯을 즉시 최신 상태로** 반영합니다.
+  - 두 화면 모두 `onResume()`에서 서버 모드면 GET 동기화합니다.
+- `AndroidManifest.xml`: `SettingsActivity`(`exported=false`, `parentActivityName=MainActivity`) 추가. 권한·위젯 변경 없음.
+
+### 3) 버전 · 검증
+- `app/build.gradle`: `versionCode 8` · `versionName "1.5.0"`
+- `updates/version.json`: `versionCode 8` · `versionName "1.5.0"` · `notes` 갱신 (`apkUrl` 구조 유지, `updates/card-widget-latest.apk` 파일은 건드리지 않음 → 기존 서명 키로 별도 빌드·교체 필요)
+- 단위 테스트 **90개 전체 통과** (`gradle testDebugUnitTest`: CardPlan 25 · ServerSync 20 · MainScreenModel 14 · UpdateInfo 12 · CardRules 12 · CardItem 7)
+- `gradle lintDebug` **0 errors** (warning 11건 — 기존 유형: UnusedAttribute·ObsoleteSdkInt·TooManyViews·SetTextI18n)
+- `gradle assembleDebug` 성공 (`app/build/outputs/apk/debug/app-debug.apk`, 약 112KB)
+- 설계·검증 이력: [`docs/v1.5-design.md`](docs/v1.5-design.md)
+- **실기기 확인 필요(자동화 불가)**: 메인에서 `+1만`/`+5만`/`직접 수정` 후 위젯 반영, `설정` 이동·`← 설정` 복귀 시 즉시 갱신, 설정 화면 스크롤 레이아웃

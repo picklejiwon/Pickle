@@ -30,10 +30,27 @@
     <string name="widget_row3_short_sample">하나</string>
     <string name="widget_order_sample_compact">전환: 쿠팡와우카드</string>
 
-    <!-- 앱 상단 요약 카드 (v1.2) -->
-    <string name="hero_label">지금 쿠팡 결제 카드</string>
-    <string name="hero_rule_fmt">전환 규칙: %1$s</string>
-    <string name="hero_total_fmt">전체 사용 %1$s / 목표 %2$s</string>
+    <!-- 앱 상단 히어로 (v1.2 → v1.5.0 시안 A: 지금 쓸 1순위 카드) -->
+    <string name="hero_label">지금 쓸 1순위 카드</string>
+
+    <!-- v1.5.0 메인 화면 (시안 A · 초심플 빠른 입력형) -->
+    <string name="refresh_label">새로고침</string>
+    <string name="refresh_done_toast">새로고침했어요.</string>
+    <string name="settings_label">설정</string>
+    <string name="settings_title">설정</string>
+    <string name="settings_back">← 설정</string>
+    <string name="settings_section_cards">카드 관리 (추가 · 삭제 · 순서)</string>
+    <string name="settings_section_style">전환 카드 &amp; 위젯 스타일</string>
+    <string name="settings_section_system">시트 연결 &amp; 앱 관리</string>
+    <string name="quick_input_title">카드별 빠른 입력</string>
+    <string name="quick_edit_direct">직접 수정</string>
+    <string name="main_footer_note">설정은 오른쪽 위 [설정] 버튼에 모두 정리했어요.</string>
+
+    <!-- v1.5.0 직접 수정 대화상자 -->
+    <string name="direct_edit_title_fmt">%1$s 사용액 직접 수정</string>
+    <string name="direct_edit_desc">지금까지의 누적 사용액(원)을 숫자로 고칩니다. 저장하면 홈화면 위젯에도 바로 반영됩니다.</string>
+    <string name="direct_edit_hint">예: 230000</string>
+    <string name="direct_edit_invalid">금액을 숫자로 입력해 주세요. (예: 230000)</string>
 
     <!-- 달성 후 전환 카드 (v1.2) -->
     <string name="transition_title">달성 후 전환 카드</string>
@@ -42,11 +59,8 @@
     <string name="transition_save">저장</string>
 
     <string name="add_1man">+1만</string>
-    <string name="add_3man">+3만</string>
     <string name="add_5man">+5만</string>
-    <string name="add_10man">+10만</string>
     <string name="save">저장</string>
-    <string name="input_hint">직접 입력 (원)</string>
 
     <string name="sheet_title">구글 시트 연동 (선택)</string>
     <string name="sheet_desc">시트의 \'위젯\' 탭을 CSV로 내보낸 주소를 넣고 [시트에서 불러오기]를 누르면 카드별 사용액·목표를 자동으로 채웁니다. 비워 두면 앱에서 입력한 값(처음엔 임시 데이터)을 그대로 씁니다.</string>
@@ -58,7 +72,7 @@
 
     <!-- 실시간 서버 연동 (v1.3 Apps Script) -->
     <string name="server_title">실시간 서버 연동 (Apps Script)</string>
-    <string name="server_desc">구글 시트의 Apps Script 웹앱 주소와 보안 토큰을 넣으면 시트는 비공개로 둔 채 위젯과 양방향으로 동기화합니다. 앱을 열 때 자동으로 내려받고, +금액·직접 입력 저장과 카드 구성 편집은 시트에 바로 기록됩니다. 비워 두면 로컬 모드로 동작합니다.</string>
+    <string name="server_desc">구글 시트의 Apps Script 웹앱 주소와 보안 토큰을 넣으면 시트는 비공개로 둔 채 위젯과 양방향으로 동기화합니다. 앱을 열 때 자동으로 내려받고, +금액·직접 입력 저장과 카드 구성 편집은 시트에 바로 기록됩니다. [지금 동기화]로 연결을 테스트할 수 있으며, 비워 두면 로컬 모드로 동작합니다.</string>
     <string name="server_url_hint">https://script.google.com/macros/s/…/exec</string>
     <string name="server_token_hint">보안 토큰</string>
     <string name="server_save_sync">저장 · 동기화</string>
@@ -84,7 +98,7 @@
     <string name="reset_zero">이번 달 사용액 0으로 초기화</string>
     <string name="reset_temp">임시 데이터로 되돌리기</string>
     <string name="reset_cancel">취소</string>
-    <string name="footer_note">위젯을 탭하면 이 화면이 열립니다. 저장하면 홈화면 위젯이 바로 갱신됩니다.</string>
+    <string name="footer_note">위젯을 탭하면 메인 화면이 열립니다. 여기서 바꾼 설정은 홈화면 위젯에 바로 반영됩니다.</string>
 
     <!-- 위젯 스타일 (v1.1) -->
     <string name="style_title">위젯 스타일</string>
