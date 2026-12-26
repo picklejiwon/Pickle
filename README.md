@@ -129,6 +129,9 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
 ├── build.gradle                        # 루트 (AGP 8.5.2)
 ├── settings.gradle
 ├── gradle.properties
+├── updates                           # 자동 업데이트 배포 파일 (v1.3.2)
+│   ├── version.json                  # 최신 versionCode·versionName·apkUrl·notes
+│   └── card-widget-latest.apk        # 최신 debug APK (version.json의 apkUrl이 가리키는 파일)
 └── app
     ├── build.gradle                    # compileSdk 34 / minSdk 26 / Java 17, 외부 의존성 없음(테스트용 JUnit만)
     ├── proguard-rules.pro
@@ -138,6 +141,8 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
         │   ├── java/com/jiwon/cardwidget
         │   │   ├── CardStore.java      # SharedPreferences + 기본 임시 데이터 + CSV 파싱·다운로드 + 전환 카드 이름
         │   │   ├── CardPlan.java       # (순수 자바) 쿠팡 추천 순서·추천 카드·문구·진행률 로직 — 단위 테스트 대상
+        │   │   ├── UpdateInfo.java     # (순수 자바) version.json 파싱·versionCode 비교·오류 안내 — 단위 테스트 대상 (v1.3.2)
+        │   │   ├── ServerSync.java     # (순수 자바) Apps Script 요청/응답 JSON 파싱 — 단위 테스트 대상 (v1.3)
         │   │   ├── CardWidgetProvider.java # AppWidgetProvider: 시안 3 히어로형 위젯 그리기, 탭→MainActivity, 즉시 갱신
         │   │   └── MainActivity.java   # 카드 3장 편집(+1/3/5/10만·직접 입력·저장), 쿠팡 추천 요약, 전환 카드 이름, CSV URL, 초기화
         │   └── res
@@ -151,6 +156,7 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
         │       └── xml/card_widget_info.xml# 4×2, 리사이즈, updatePeriodMillis 1800000
         └── test/java/com/jiwon/cardwidget
             └── CardPlanTest.java       # 전환 로직 단위 테스트(월초 0원·일부 달성·순서대로·전부 달성·서식)
+            └── UpdateInfoTest.java     # version.json 파싱·버전 비교·오류 JSON 단위 테스트 (v1.3.2)
 ```
 
 ## 8. 빌드 설정 요약
@@ -174,7 +180,7 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
   - 테마: `다크 글래스`(기본, 화이트 글자) / `라이트 글래스`(다크 글자)
   - 투명도 프리셋: `완전 투명(0%)` / `은은(35%)` / `기본(55%)` / `진하게(80%)`
   - 저장 키: `widget_alpha`(int 0~100, 기본 55), `widget_theme`(`"dark"`/`"light"`, 기본 `"dark"`)
-- **버전 표시 · 업데이트 확인**: 앱 하단에 `v1.1 (build 2)` 표시, `업데이트 확인` 버튼은 GitHub Releases API(`https://api.github.com/repos/picklejiwon/Pickle/releases/latest`)를 확인해 더 높은 버전이 있으면 안내 대화상자를 띄우고 `Intent.ACTION_VIEW`로 브라우저에서 릴리스 페이지를 엽니다. 릴리스가 없으면 `최신 버전이에요 (v1.1)` 토스트로 끝납니다. **추가 권한 없음 — `INTERNET`만 그대로 사용.**
+- **버전 표시 · 업데이트 확인**: 앱 하단에 `v1.1 (build 2)` 표시, `업데이트 확인` 버튼은 GitHub Releases API(`https://api.github.com/repos/picklejiwon/Pickle/releases/latest`)를 확인해 더 높은 버전이 있으면 안내 대화상자를 띄우고 `Intent.ACTION_VIEW`로 브라우저에서 릴리스 페이지를 엽니다. 릴리스가 없으면 `최신 버전이에요 (v1.1)` 토스트로 끝납니다. **추가 권한 없음 — `INTERNET`만 그대로 사용.** (v1.3.2부터는 Releases 대신 `main` 브랜치의 `updates/version.json`을 확인합니다 — 13번 참고)
 - **버전**: `versionCode 2` · `versionName "1.1"` · 같은 `applicationId "com.jiwon.cardwidget"` · 같은 debug 서명 키 → v1.0 위에 그대로 덮어 설치하면 저장 데이터·위젯 배치가 유지됩니다.
 
 ## 10. v1.2 변경 사항 — 시안 3 · 큰 히어로 강조형 + 쿠팡 추천 순환
@@ -253,7 +259,7 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
 ## 12. v1.3.1 변경 사항 — 만 원 단위 소수 첫째 자리 표시 (`17.3만`)
 
 - `CardPlan.manNumber()`를 **0.1만(1,000원) 단위 반올림**으로 변경했습니다. 위젯·앱에서 만 원 단위로 금액을 표시하는 모든 곳(`heroSubText` · `miniRemainText` · `miniAmountText` · `rowAmountText`)이 이 헬퍼를 쓰므로 함께 반영됩니다.
-  - 정확히 1만 원 배수: `180,000` → `18` · `300,000` → `30` · `0` → `0` (`.0` 생략)
+  - 정확히 1만 원 배수: `180,000` → `18` · `300,000` → `30` · `0` → `0` (`.0` 생략) — **v1.3.2부터 항상 `.0`을 표시(`18.0`, `30.0`, `0.0`) — 13번 참고**
   - 천 원 단위 포함: `173,000` → `17.3` · `127,000` → `12.7` · `185,500` → `18.6` → 예) `17.3 / 30만`, `12.7만 원 더 쓰면 달성`, `12.7만 남음`
   - 1만 원 미만 **잔여 금액**(더 쓰면 달성 / 남음)은 기존처럼 원 단위 표시: `5,000원 더 쓰면 달성`, `5,000원 남음` (목록의 사용액이 5,000원이면 `0.5 / 30만`)
 - `CardPlanTest`에 `173,000 → 17.3` · `180,000 → 18` · `127,000 → 12.7` · `5,000 → 0.5` · `0 → 0` 및 문구 케이스 테스트를 추가했습니다.
@@ -262,3 +268,35 @@ https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv&gid=0
 - `versionCode 5` · `versionName "1.3.1"` · 같은 `applicationId "com.jiwon.cardwidget"` · 같은 debug 서명 키 → v1.3 위에 덮어 설치하면 저장 데이터·위젯 배치 유지.
 - 권한 변경 없음(`android.permission.INTERNET`만), `AndroidManifest.xml` 무변경.
 - 하단 버전 표시 `v1.3.1 (build 5)`.
+
+## 13. v1.3.2 변경 사항 — 항상 소수 첫째 자리 표시 (`18.0만`) + `version.json` 자동 업데이트 전환
+
+### 1) 만 원 단위 금액을 항상 소수점 첫째 자리까지 표시 (`CardPlan.manNumber`)
+- `.0` 생략을 없앴습니다 — `180,000 → 18.0` · `300,000 → 30.0` · `400,000 → 40.0` · `120,000 → 12.0` · `173,000 → 17.3` · `0 → 0.0` · `5,000 → 0.5` · 음수 → `0.0`
+- 예) `18.0 / 30.0만`, `12.0만 원 더 쓰면 달성`, `12.0만 남음`, `17.3/30.0만`, `0.0/30.0만`
+- 1만 원 미만 **잔여 금액**(더 쓰면 달성 / 남음)은 기존대로 원 단위: `5,000원 더 쓰면 달성`, `5,000원 남음`
+- `CardPlanTest` 기대값을 전부 `.0` 포함 형태로 갱신하고 `v132_phrases_alwaysShowOneDecimal` 테스트를 추가했습니다.
+
+### 2) `version.json` 자동 업데이트 전환
+
+GitHub Releases API(`/releases/latest`)는 403 권한 문제로 자동 업로드가 막혀, **`main` 브랜치의 `updates/version.json`을 확인하는 방식**으로 바뀌었습니다.
+
+- **업데이트 확인 주소**: `https://raw.githubusercontent.com/picklejiwon/Pickle/main/updates/version.json` (GET, 캐시 방지용 `?t={타임스탬프}` 쿼리를 붙입니다). 추가 권한 없음 — `INTERNET`만 그대로 사용.
+- **`updates/version.json` 형식**:
+  ```json
+  {
+    "versionCode": 6,
+    "versionName": "1.3.2",
+    "apkUrl": "https://raw.githubusercontent.com/picklejiwon/Pickle/main/updates/card-widget-latest.apk",
+    "notes": "변경 요약"
+  }
+  ```
+- **비교 로직**: 원격 `versionCode > BuildConfig.VERSION_CODE`이면 새 버전 다이얼로그에 `v{versionName}` · `notes`를 보여 주고, **[다운로드]** 버튼을 누르면 `Intent.ACTION_VIEW`로 `apkUrl`을 엽니다. 같거나 낮으면 `최신 버전이에요 (v1.3.2)` 토스트.
+- **오류 처리**: `version.json` 404·네트워크 오류·깨진 JSON·버전 누락·잘못된 `apkUrl`이면 친절한 한글 안내 문구만 표시하고 크래시 없이 끝납니다.
+- **새 순수 자바 헬퍼 `UpdateInfo.java`**: version.json 파싱·`versionCode` 비교·오류 문구를 담당(`UpdateInfoTest` 단위 테스트).
+- **새 파일 `updates/`**: `version.json`(현재 `versionCode 6` · `versionName "1.3.2"`)과 `card-widget-latest.apk`(최신 debug APK). `.gitignore`의 `*.apk` 예외로 `updates/card-widget-latest.apk`는 푸시 대상입니다.
+
+### 버전 · 호환
+- `versionCode 6` · `versionName "1.3.2"` · 같은 `applicationId "com.jiwon.cardwidget"` · 같은 debug 서명 키 → v1.3.1 위에 덮어 설치하면 저장 데이터·위젯 배치 유지.
+- 권한 변경 없음(`android.permission.INTERNET`만), `AndroidManifest.xml` 무변경.
+- 하단 버전 표시 `v1.3.2 (build 6)`.

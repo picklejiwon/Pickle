@@ -588,7 +588,7 @@
             android:textSize="14sp"
             android:textStyle="bold" />
 
-        <!-- 업데이트 확인 (v1.1): GitHub Releases 최신 릴리스 확인 → 브라우저로 열기 -->
+        <!-- 업데이트 확인 (v1.1 → v1.3.2): main 브랜치 updates/version.json 확인 → 새 버전이면 [다운로드]로 apkUrl 열기 -->
         <TextView
             android:id="@+id/btn_update"
             android:layout_width="match_parent"
@@ -612,7 +612,7 @@
             android:textColor="@color/text_faint"
             android:textSize="11sp" />
 
-        <!-- 현재 버전 표시 (v1.3.1 (build 5)) -->
+        <!-- 현재 버전 표시 (v1.3.2 (build 6)) -->
         <TextView
             android:id="@+id/version_text"
             android:layout_width="match_parent"

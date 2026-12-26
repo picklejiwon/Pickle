@@ -237,10 +237,10 @@ public class ServerSyncTest {
 
         assertEquals("우리카드", CardPlan.heroName(spent, target, NAMES, state.transitionCard));
         assertEquals("1순위 진행중", CardPlan.badgeText(spent, target));
-        assertEquals("5만 원 더 쓰면 달성", CardPlan.heroSubText(spent, target));
-        assertEquals("5만 남음", CardPlan.miniRemainText(spent, target));
+        assertEquals("5.0만 원 더 쓰면 달성", CardPlan.heroSubText(spent, target));
+        assertEquals("5.0만 남음", CardPlan.miniRemainText(spent, target));
         assertEquals(83, CardPlan.heroPercent(spent, target));
-        assertEquals("25/30만", CardPlan.miniAmountText(spent[0], target[0]));
+        assertEquals("25.0/30.0만", CardPlan.miniAmountText(spent[0], target[0]));
 
         CardPlan.Status[] statuses = CardPlan.statuses(spent, target);
         assertEquals(CardPlan.Status.RECOMMEND, statuses[0]);
@@ -266,9 +266,9 @@ public class ServerSyncTest {
         assertEquals("쿠팡와우카드", CardPlan.heroName(spent, target, NAMES, state.transitionCard));
         assertEquals("전부 달성", CardPlan.miniRemainText(spent, target));
         assertEquals("완료", CardPlan.miniPillText(spent, target));
-        assertEquals("30/30만", CardPlan.miniAmountText(spent[0], target[0]));
-        assertEquals("40/40만", CardPlan.miniAmountText(spent[1], target[1]));
-        assertEquals("50/50만", CardPlan.miniAmountText(spent[2], target[2]));
+        assertEquals("30.0/30.0만", CardPlan.miniAmountText(spent[0], target[0]));
+        assertEquals("40.0/40.0만", CardPlan.miniAmountText(spent[1], target[1]));
+        assertEquals("50.0/50.0만", CardPlan.miniAmountText(spent[2], target[2]));
     }
 
     @Test
@@ -286,11 +286,11 @@ public class ServerSyncTest {
         extract(spent, target, state);
 
         assertEquals("우리카드", CardPlan.heroName(spent, target, NAMES, state.transitionCard));
-        assertEquals("30만 남음", CardPlan.miniRemainText(spent, target));
+        assertEquals("30.0만 남음", CardPlan.miniRemainText(spent, target));
         assertEquals("1순위", CardPlan.miniPillText(spent, target));
-        assertEquals("0/30만", CardPlan.miniAmountText(spent[0], target[0]));
-        assertEquals("0/40만", CardPlan.miniAmountText(spent[1], target[1]));
-        assertEquals("0/50만", CardPlan.miniAmountText(spent[2], target[2]));
+        assertEquals("0.0/30.0만", CardPlan.miniAmountText(spent[0], target[0]));
+        assertEquals("0.0/40.0만", CardPlan.miniAmountText(spent[1], target[1]));
+        assertEquals("0.0/50.0만", CardPlan.miniAmountText(spent[2], target[2]));
         assertEquals(0, CardPlan.heroPercent(spent, target));
     }
 }

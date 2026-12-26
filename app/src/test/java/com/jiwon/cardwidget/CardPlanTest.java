@@ -29,7 +29,7 @@ public class CardPlanTest {
         assertEquals(1, CardPlan.rank(spent, TARGETS));
         assertEquals("우리카드", CardPlan.heroName(spent, TARGETS, NAMES, TRANSITION));
         assertEquals("1순위 진행중", CardPlan.badgeText(spent, TARGETS));
-        assertEquals("30만 원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
+        assertEquals("30.0만 원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
         assertEquals(300000L, CardPlan.heroRemain(spent, TARGETS));
         assertEquals(0, CardPlan.heroPercent(spent, TARGETS));
 
@@ -40,9 +40,9 @@ public class CardPlanTest {
         assertEquals("대기", CardPlan.statusLabel(statuses[1]));
         assertEquals("대기", CardPlan.statusLabel(statuses[2]));
 
-        assertEquals("0 / 30만", CardPlan.rowAmountText(spent[0], TARGETS[0]));
-        assertEquals("0 / 40만", CardPlan.rowAmountText(spent[1], TARGETS[1]));
-        assertEquals("0 / 50만", CardPlan.rowAmountText(spent[2], TARGETS[2]));
+        assertEquals("0.0 / 30.0만", CardPlan.rowAmountText(spent[0], TARGETS[0]));
+        assertEquals("0.0 / 40.0만", CardPlan.rowAmountText(spent[1], TARGETS[1]));
+        assertEquals("0.0 / 50.0만", CardPlan.rowAmountText(spent[2], TARGETS[2]));
         assertEquals(0, CardPlan.barPercent(spent[0], TARGETS[0]));
     }
 
@@ -55,7 +55,7 @@ public class CardPlanTest {
         assertEquals(0, CardPlan.firstUnmetIndex(spent, TARGETS));
         assertEquals("우리카드", CardPlan.heroName(spent, TARGETS, NAMES, TRANSITION));
         assertEquals("1순위 진행중", CardPlan.badgeText(spent, TARGETS));
-        assertEquals("12만 원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
+        assertEquals("12.0만 원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
         assertEquals(120000L, CardPlan.heroRemain(spent, TARGETS));
         assertEquals(60, CardPlan.heroPercent(spent, TARGETS));
 
@@ -69,9 +69,9 @@ public class CardPlanTest {
         assertEquals("1. 우리카드", CardPlan.rowName(0, NAMES[0]));
         assertEquals("2. 롯데카드", CardPlan.rowName(1, NAMES[1]));
         assertEquals("3. 하나카드", CardPlan.rowName(2, NAMES[2]));
-        assertEquals("18 / 30만", CardPlan.rowAmountText(spent[0], TARGETS[0]));
-        assertEquals("40 / 40만", CardPlan.rowAmountText(spent[1], TARGETS[1]));
-        assertEquals("22 / 50만", CardPlan.rowAmountText(spent[2], TARGETS[2]));
+        assertEquals("18.0 / 30.0만", CardPlan.rowAmountText(spent[0], TARGETS[0]));
+        assertEquals("40.0 / 40.0만", CardPlan.rowAmountText(spent[1], TARGETS[1]));
+        assertEquals("22.0 / 50.0만", CardPlan.rowAmountText(spent[2], TARGETS[2]));
         assertEquals(60, CardPlan.barPercent(spent[0], TARGETS[0]));
         assertEquals(100, CardPlan.barPercent(spent[1], TARGETS[1]));
         assertEquals(44, CardPlan.barPercent(spent[2], TARGETS[2]));
@@ -86,7 +86,7 @@ public class CardPlanTest {
         assertEquals(1, CardPlan.firstUnmetIndex(spent, TARGETS));
         assertEquals("롯데카드", CardPlan.heroName(spent, TARGETS, NAMES, TRANSITION));
         assertEquals("2순위 진행중", CardPlan.badgeText(spent, TARGETS));
-        assertEquals("30만 원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
+        assertEquals("30.0만 원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
         assertEquals(25, CardPlan.heroPercent(spent, TARGETS));
 
         CardPlan.Status[] statuses = CardPlan.statuses(spent, TARGETS);
@@ -101,7 +101,7 @@ public class CardPlanTest {
         assertEquals(2, CardPlan.firstUnmetIndex(spent, TARGETS));
         assertEquals("하나카드", CardPlan.heroName(spent, TARGETS, NAMES, TRANSITION));
         assertEquals("3순위 진행중", CardPlan.badgeText(spent, TARGETS));
-        assertEquals("5만 원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
+        assertEquals("5.0만 원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
         assertEquals(90, CardPlan.heroPercent(spent, TARGETS));
 
         CardPlan.Status[] statuses = CardPlan.statuses(spent, TARGETS);
@@ -168,31 +168,35 @@ public class CardPlanTest {
 
     @Test
     public void manNumber_formatsManWonWithOneDecimal() {
-        assertEquals("0", CardPlan.manNumber(0L));
-        assertEquals("18", CardPlan.manNumber(180000L));
-        assertEquals("30", CardPlan.manNumber(300000L));
+        assertEquals("0.0", CardPlan.manNumber(0L));
+        assertEquals("18.0", CardPlan.manNumber(180000L));
+        assertEquals("30.0", CardPlan.manNumber(300000L));
         assertEquals("12.5", CardPlan.manNumber(125000L));
         assertEquals("6.5", CardPlan.manNumber(65000L));
-        assertEquals("1", CardPlan.manNumber(10000L));
+        assertEquals("1.0", CardPlan.manNumber(10000L));
         assertEquals("0.5", CardPlan.manNumber(5000L));
         assertEquals("12.3", CardPlan.manNumber(123456L)); // 만 원 미만 반올림 (12.3456만 → 12.3)
-        assertEquals("0", CardPlan.manNumber(-100L));        // 음수는 0으로 처리
+        assertEquals("0.0", CardPlan.manNumber(-100L));        // 음수는 0.0으로 처리
     }
 
-    // v1.3.1 — 만 원 단위 소수 첫째 자리 반올림 (17.3만)
+    // v1.3.1 — 만 원 단위 소수 첫째 자리 반올림 (17.3만) · v1.3.2 — 항상 소수점 첫째 자리까지 표시 (18.0만)
 
     @Test
-    public void manNumber_v131_roundsToTenthOfTenThousand() {
+    public void manNumber_v132_alwaysShowsOneDecimal() {
         assertEquals("17.3", CardPlan.manNumber(173000L));
-        assertEquals("18", CardPlan.manNumber(180000L));    // 정확히 1만 원 배수 → .0 생략
+        assertEquals("18.0", CardPlan.manNumber(180000L));    // 정확히 1만 원 배수도 .0 표시 (v1.3.2)
         assertEquals("12.7", CardPlan.manNumber(127000L));
         assertEquals("18.6", CardPlan.manNumber(185500L));  // 18.55만 → 반올림 18.6
         assertEquals("17.4", CardPlan.manNumber(173500L));  // 17.35만 → 반올림 17.4
         assertEquals("17.3", CardPlan.manNumber(172500L));  // 17.25만 → 반올림 17.3
-        assertEquals("18", CardPlan.manNumber(179600L));    // 17.96만 → 반올림 18 (.0 생략)
+        assertEquals("18.0", CardPlan.manNumber(179600L));    // 17.96만 → 반올림 18.0
         assertEquals("0.5", CardPlan.manNumber(5000L));
-        assertEquals("0", CardPlan.manNumber(0L));
-        assertEquals("0", CardPlan.manNumber(400L));        // 0.04만 → 0.0 → "0"
+        assertEquals("0.0", CardPlan.manNumber(0L));
+        assertEquals("0.0", CardPlan.manNumber(400L));        // 0.04만 → 0.0
+        assertEquals("30.0", CardPlan.manNumber(300000L));
+        assertEquals("40.0", CardPlan.manNumber(400000L));
+        assertEquals("12.0", CardPlan.manNumber(120000L));
+        assertEquals("0.0", CardPlan.manNumber(-100L));
     }
 
     @Test
@@ -201,8 +205,8 @@ public class CardPlanTest {
 
         assertEquals("12.7만 원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
         assertEquals("12.7만 남음", CardPlan.miniRemainText(spent, TARGETS));
-        assertEquals("17.3/30만", CardPlan.miniAmountText(173000L, 300000L));
-        assertEquals("17.3 / 30만", CardPlan.rowAmountText(173000L, 300000L));
+        assertEquals("17.3/30.0만", CardPlan.miniAmountText(173000L, 300000L));
+        assertEquals("17.3 / 30.0만", CardPlan.rowAmountText(173000L, 300000L));
         assertEquals("12.7만 원 더 쓰면 달성", CardPlan.remainPhrase(127000L));
     }
 
@@ -212,13 +216,13 @@ public class CardPlanTest {
 
         assertEquals("5,000원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
         assertEquals("5,000원 남음", CardPlan.miniRemainText(spent, TARGETS));
-        assertEquals("29.5/30만", CardPlan.miniAmountText(295000L, 300000L)); // 목록 사용액은 소수 첫째 자리 표시
+        assertEquals("29.5/30.0만", CardPlan.miniAmountText(295000L, 300000L)); // 목록 사용액은 소수 첫째 자리 표시
     }
 
     @Test
     public void remainPhrase_underTenThousandUsesWon() {
-        assertEquals("12만 원 더 쓰면 달성", CardPlan.remainPhrase(120000L));
-        assertEquals("30만 원 더 쓰면 달성", CardPlan.remainPhrase(300000L));
+        assertEquals("12.0만 원 더 쓰면 달성", CardPlan.remainPhrase(120000L));
+        assertEquals("30.0만 원 더 쓰면 달성", CardPlan.remainPhrase(300000L));
         assertEquals("5,000원 더 쓰면 달성", CardPlan.remainPhrase(5000L));
     }
 
@@ -249,18 +253,33 @@ public class CardPlanTest {
 
     @Test
     public void miniRemainText_manWonAndWon() {
-        assertEquals("30만 남음", CardPlan.miniRemainText(new long[]{0L, 0L, 0L}, TARGETS));
-        assertEquals("12만 남음", CardPlan.miniRemainText(new long[]{180000L, 400000L, 220000L}, TARGETS));
+        assertEquals("30.0만 남음", CardPlan.miniRemainText(new long[]{0L, 0L, 0L}, TARGETS));
+        assertEquals("12.0만 남음", CardPlan.miniRemainText(new long[]{180000L, 400000L, 220000L}, TARGETS));
         assertEquals("5,000원 남음", CardPlan.miniRemainText(new long[]{295000L, 400000L, 500000L}, TARGETS));
         assertEquals("전부 달성", CardPlan.miniRemainText(new long[]{300000L, 400000L, 500000L}, TARGETS));
     }
 
     @Test
     public void miniAmountText_compactUsedSlashTarget() {
-        assertEquals("0/30만", CardPlan.miniAmountText(0L, 300000L));
-        assertEquals("18/30만", CardPlan.miniAmountText(180000L, 300000L));
-        assertEquals("30/30만", CardPlan.miniAmountText(300000L, 300000L));
-        assertEquals("12.5/30만", CardPlan.miniAmountText(125000L, 300000L));
+        assertEquals("0.0/30.0만", CardPlan.miniAmountText(0L, 300000L));
+        assertEquals("18.0/30.0만", CardPlan.miniAmountText(180000L, 300000L));
+        assertEquals("30.0/30.0만", CardPlan.miniAmountText(300000L, 300000L));
+        assertEquals("12.5/30.0만", CardPlan.miniAmountText(125000L, 300000L));
+    }
+
+    @Test
+    public void v132_phrases_alwaysShowOneDecimal() {
+        long[] spent = {180000L, 400000L, 220000L};
+
+        assertEquals("12.0만 원 더 쓰면 달성", CardPlan.heroSubText(spent, TARGETS));
+        assertEquals("12.0만 남음", CardPlan.miniRemainText(spent, TARGETS));
+        assertEquals("18.0/30.0만", CardPlan.miniAmountText(180000L, 300000L));
+        assertEquals("18.0 / 30.0만", CardPlan.rowAmountText(180000L, 300000L));
+        assertEquals("12.0만 원 더 쓰면 달성", CardPlan.remainPhrase(120000L));
+        assertEquals("17.3/30.0만", CardPlan.miniAmountText(173000L, 300000L));
+        assertEquals("0.0/30.0만", CardPlan.miniAmountText(0L, 300000L));
+        assertEquals("40.0 / 40.0만", CardPlan.rowAmountText(400000L, 400000L));
+        assertEquals("30.0만 남음", CardPlan.miniRemainText(new long[]{0L, 0L, 0L}, TARGETS));
     }
 
     @Test

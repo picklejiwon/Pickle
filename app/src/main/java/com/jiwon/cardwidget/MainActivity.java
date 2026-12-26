@@ -17,8 +17,6 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import org.json.JSONObject;
-
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -26,8 +24,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * 메인 화면 — 카드 3장의 사용액을 편집하고 홈화면 위젯을 즉시 갱신한다.
@@ -37,7 +33,7 @@ import java.util.regex.Pattern;
  *   <li>구글 시트 CSV 주소를 넣어 사용액·목표를 불러오기 (선택)</li>
  *   <li>이번 달 0으로 초기화 / 임시 데이터로 되돌리기</li>
  *   <li>위젯 스타일(다크/라이트 글래스 테마, 투명도 프리셋) 즉시 적용 (v1.1)</li>
- *   <li>현재 버전 표시 · 업데이트 확인(GitHub Releases) (v1.1)</li>
+ *   <li>현재 버전 표시 · 업데이트 확인 (v1.1 → v1.3.2부터 main 브랜치 updates/version.json 확인)</li>
  *   <li>지금 쿠팡 결제 카드 요약 카드 + 달성 후 전환 카드 이름 설정 (v1.2)</li>
  *   <li>Apps Script 웹앱 실시간 양방향 연동 — 열 때 GET 동기화, +금액·직접 입력 저장 시 POST (v1.3)</li>
  * </ul>
@@ -50,12 +46,8 @@ public class MainActivity extends Activity {
     /** 위젯 투명도 프리셋 (%) — 버튼 순서와 같다 */
     private static final int[] ALPHA_PRESETS = {0, 35, 55, 80};
 
-    /** 업데이트 확인 — 공개 저장소의 최신 릴리스 (추가 권한 없이 HTTPS GET + 브라우저 열기만 사용) */
-    private static final String RELEASES_LATEST_API =
-            "https://api.github.com/repos/picklejiwon/Pickle/releases/latest";
-    private static final String RELEASES_LATEST_PAGE =
-            "https://github.com/picklejiwon/Pickle/releases/latest";
-    private static final String GITHUB_ACCEPT = "application/vnd.github+json";
+    // 업데이트 확인(v1.3.2) — main 브랜치의 updates/version.json을 읽는다 (추가 권한 없이 HTTPS GET + 브라우저 열기만 사용).
+    // 주소·파싱·비교는 UpdateInfo(순수 자바)에 모아 두었다.
 
     /** 실시간 서버 요청 직렬화용 — 빠른 연속 입력도 보낸 순서대로 처리한다. */
     private static final ExecutorService SYNC_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
@@ -650,12 +642,17 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "위젯 투명도 " + alpha + "%", Toast.LENGTH_SHORT).show();
     }
 
-    // ---------------------------------------------------------------- 업데이트 확인 (v1.1)
+    // ---------------------------------------------------------------- 업데이트 확인 (v1.1 → v1.3.2 version.json)
 
     /**
-     * GitHub Releases 최신 릴리스를 확인한다. (추가 권한 없음 — HTTPS GET)
-     * 더 높은 버전이 있으면 안내 대화상자를 띄우고, 버튼을 누르면 외부 브라우저(ACTION_VIEW)로
-     * 릴리스 페이지를 연다. 릴리스가 없으면 "최신 버전이에요 (v1.1)" 토스트로 끝낸다.
+     * main 브랜치의 {@code updates/version.json}을 확인한다. (추가 권한 없음 — HTTPS GET, v1.3.2)
+     * GitHub Releases API는 403 권한 문제로 자동 업로드가 막혀 version.json 방식으로 바꿨다.
+     * <ul>
+     *   <li>원격 versionCode가 현재 빌드보다 높으면 → 새 버전 이름(v{versionName}) + notes 대화상자,
+     *       [다운로드] 버튼이 외부 브라우저(ACTION_VIEW)로 apkUrl을 연다.</li>
+     *   <li>같거나 낮으면 → "최신 버전이에요 (v1.3.2)" 토스트.</li>
+     *   <li>404·네트워크 오류·깨진 JSON → 친절한 한글 오류 메시지 (크래시 없음).</li>
+     * </ul>
      */
     private void checkUpdate() {
         if (updateChecking) return;
@@ -663,43 +660,32 @@ public class MainActivity extends Activity {
         setUpdateBusy(true);
 
         new Thread(() -> {
+            UpdateInfo info = null;
             String error = null;
-            String tag = null;
-            String name = null;
-            String url = null;
             try {
-                String json = CardStore.fetchUrl(RELEASES_LATEST_API, GITHUB_ACCEPT);
-                JSONObject obj = new JSONObject(json);
-                tag = obj.optString("tag_name", "").trim();
-                name = obj.optString("name", "").trim();
-                url = obj.optString("html_url", "").trim();
+                String url = UpdateInfo.versionJsonUrl(System.currentTimeMillis());
+                String json = CardStore.fetchUrl(url, "application/json");
+                info = UpdateInfo.parse(json);
             } catch (CardStore.HttpStatusException e) {
-                // 404 = 아직 등록된 릴리스가 없음 → '최신 버전'과 같이 깔끔하게 처리
-                if (e.code != 404) error = "HTTP " + e.code;
+                error = UpdateInfo.describeHttpError(e.code);
+            } catch (UpdateInfo.UpdateException e) {
+                error = e.getMessage();
             } catch (Exception e) {
-                String message = e.getMessage();
-                error = (message == null || message.isEmpty()) ? e.getClass().getSimpleName() : message;
+                error = UpdateInfo.describeNetworkError(errorMessage(e));
             }
 
-            final String fTag = tag;
-            final String fName = name;
-            final String fUrl = url;
+            final UpdateInfo fInfo = info;
             final String fError = error;
             runOnUiThread(() -> {
                 updateChecking = false;
                 setUpdateBusy(false);
+                if (isFinishing() || isDestroyed()) return;
                 if (fError != null) {
-                    Toast.makeText(this, "업데이트 정보를 확인하지 못했어요 (" + fError + ")", Toast.LENGTH_LONG).show();
+                    Toast.makeText(MainActivity.this, fError, Toast.LENGTH_LONG).show();
                     return;
                 }
-                if (fTag == null || fTag.isEmpty()) {
-                    showLatestToast();
-                    return;
-                }
-                int[] latest = parseVersion(fTag);
-                int[] current = parseVersion(BuildConfig.VERSION_NAME);
-                if (latest == null || compareVersion(latest, current) > 0) {
-                    showUpdateDialog(fTag, fName, fUrl);
+                if (fInfo != null && fInfo.isNewerThan(BuildConfig.VERSION_CODE)) {
+                    showUpdateDialog(fInfo);
                 } else {
                     showLatestToast();
                 }
@@ -717,21 +703,21 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "최신 버전이에요 (v" + BuildConfig.VERSION_NAME + ")", Toast.LENGTH_SHORT).show();
     }
 
-    private void showUpdateDialog(String tag, String name, String url) {
+    /** 새 버전 안내 — v{versionName}과 notes를 보여 주고 [다운로드]로 apkUrl을 연다. */
+    private void showUpdateDialog(UpdateInfo info) {
         String current = getString(R.string.version_fmt, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE);
         StringBuilder message = new StringBuilder();
-        if (!TextUtils.isEmpty(name) && !name.equals(tag)) {
-            message.append(name).append('\n');
-        }
         message.append("지금 버전: ").append(current).append('\n');
-        message.append("새 버전: ").append(tag).append("\n\n");
-        message.append("브라우저에서 릴리스 페이지를 열어 새 APK를 내려받은 뒤, 기존 앱 위에 그대로 설치하면 됩니다.");
+        message.append("새 버전: v").append(info.versionName).append('\n');
+        if (!TextUtils.isEmpty(info.notes)) {
+            message.append('\n').append(info.notes).append('\n');
+        }
+        message.append("\n[다운로드]를 누르면 브라우저에서 새 APK를 내려받습니다. 기존 앱 위에 그대로 설치하면 됩니다.");
 
-        final String target = TextUtils.isEmpty(url) ? RELEASES_LATEST_PAGE : url;
         new AlertDialog.Builder(this)
                 .setTitle("새 버전이 있어요")
                 .setMessage(message.toString())
-                .setPositiveButton("릴리스 페이지 열기", (dialog, which) -> openExternalUrl(target))
+                .setPositiveButton("다운로드", (dialog, which) -> openExternalUrl(info.apkUrl))
                 .setNegativeButton("닫기", null)
                 .show();
     }
@@ -745,39 +731,6 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             Toast.makeText(this, "브라우저를 열 수 없어요: " + url, Toast.LENGTH_LONG).show();
         }
-    }
-
-    /** "v1.2" · "1.2.3" · "app-v1.2" 같은 문자열에서 메이저·마이너·패치 숫자를 뽑는다. */
-    static int[] parseVersion(String raw) {
-        if (raw == null) return null;
-        Matcher matcher = Pattern.compile("(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?").matcher(raw);
-        if (!matcher.find()) return null;
-        int[] version = new int[3];
-        for (int i = 0; i < 3; i++) {
-            String group = matcher.group(i + 1);
-            if (group == null || group.isEmpty()) {
-                version[i] = 0;
-            } else {
-                try {
-                    version[i] = Integer.parseInt(group);
-                } catch (NumberFormatException e) {
-                    version[i] = 0;
-                }
-            }
-        }
-        return version;
-    }
-
-    /** a가 b보다 높으면 양수, 같으면 0, 낮으면 음수 */
-    static int compareVersion(int[] a, int[] b) {
-        if (a == null) return 1;
-        if (b == null) return -1;
-        for (int i = 0; i < 3; i++) {
-            int av = i < a.length ? a[i] : 0;
-            int bv = i < b.length ? b[i] : 0;
-            if (av != bv) return av < bv ? -1 : 1;
-        }
-        return 0;
     }
 
     // ---------------------------------------------------------------- 초기화

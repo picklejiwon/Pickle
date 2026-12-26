@@ -10,6 +10,8 @@ captures/
 .externalNativeBuild/
 *.apk
 *.aab
+# 공개 저장소 main 브랜치의 자동 업데이트 배포용 APK (v1.3.2) — 버전 관리·푸시 대상
+!updates/card-widget-latest.apk
 
 # OS
 .DS_Store

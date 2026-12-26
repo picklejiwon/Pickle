@@ -99,7 +99,7 @@ public final class CardPlan {
 
     /**
      * 히어로 보조 문구.
-     * 미달성: "12만 원 더 쓰면 달성" · 전부 달성: "실적 전부 달성"
+     * 미달성: "12.0만 원 더 쓰면 달성" · 전부 달성: "실적 전부 달성"
      */
     public static String heroSubText(long[] spent, long[] target) {
         int index = firstUnmetIndex(spent, target);
@@ -108,7 +108,7 @@ public final class CardPlan {
     }
 
     /**
-     * "30만 원 더 쓰면 달성" · "12.7만 원 더 쓰면 달성" — 1만 원 이상은 만 원 단위 소수 첫째 자리(반올림),
+     * "30.0만 원 더 쓰면 달성" · "12.7만 원 더 쓰면 달성" — 1만 원 이상은 만 원 단위 소수 첫째 자리까지 항상 표시(반올림, v1.3.2),
      * 1만 원 미만은 "5,000원 더 쓰면 달성"처럼 원 단위로 표시
      */
     public static String remainPhrase(long remainWon) {
@@ -128,7 +128,7 @@ public final class CardPlan {
 
     /**
      * 2×2 미니 위젯 상단 우측 문구: "12.7만 남음" / 전부 달성 시 "전부 달성".
-     * 1만 원 이상은 만 원 단위 소수 첫째 자리(반올림), 1만 원 미만은 "5,000원 남음"처럼 원 단위로 표시한다.
+     * 1만 원 이상은 만 원 단위 소수 첫째 자리까지 항상 표시(반올림), 1만 원 미만은 "5,000원 남음"처럼 원 단위로 표시한다.
      */
     public static String miniRemainText(long[] spent, long[] target) {
         int index = firstUnmetIndex(spent, target);
@@ -140,7 +140,7 @@ public final class CardPlan {
         return manNumber(remain) + "만 남음";
     }
 
-    /** 2×2 미니 위젯 각 줄의 금액: "18/30만" · "17.3/30만" · "0/30만" · "30/30만" */
+    /** 2×2 미니 위젯 각 줄의 금액: "18.0/30.0만" · "17.3/30.0만" · "0.0/30.0만" · "30.0/30.0만" */
     public static String miniAmountText(long spent, long target) {
         return manNumber(spent) + "/" + manNumber(target) + "만";
     }
@@ -196,7 +196,7 @@ public final class CardPlan {
         return String.format(Locale.KOREA, "%d. %s", index + 1, cardName);
     }
 
-    /** 줄 금액: "18 / 30만" · "17.3 / 30만" */
+    /** 줄 금액: "18.0 / 30.0만" · "17.3 / 30.0만" */
     public static String rowAmountText(long spent, long target) {
         return manNumber(spent) + " / " + manNumber(target) + "만";
     }
@@ -237,18 +237,13 @@ public final class CardPlan {
     }
 
     /**
-     * 만 원 단위 숫자 (소수 첫째 자리 반올림, 정확히 1만 원 배수면 소수점 생략).
-     * 173000 → "17.3" · 127000 → "12.7" · 185500 → "18.6" · 180000 → "18" · 5000 → "0.5" · 0 → "0"
+     * 만 원 단위 숫자 (소수 첫째 자리 반올림, 항상 소수 첫째 자리까지 표시 — v1.3.2).
+     * 180000 → "18.0" · 300000 → "30.0" · 173000 → "17.3" · 5000 → "0.5" · 0 → "0.0" · 음수 → "0.0"
      */
     public static String manNumber(long won) {
-        if (won <= 0L) return "0";
+        if (won <= 0L) return "0.0";
         long tenths = (won + 500L) / 1000L;   // 0.1만 = 1,000원 단위로 반올림
-        long whole = tenths / 10L;
-        long frac = tenths % 10L;
-        if (frac == 0L) {
-            return String.valueOf(whole);
-        }
-        return whole + "." + frac;
+        return (tenths / 10L) + "." + (tenths % 10L);
     }
 
     /** 전환 카드 이름 정리: 비어 있으면 기본값, 너무 길면 자른다 */
